@@ -83,7 +83,7 @@ Requires Claude Code with the mods API. CI tests every change on Claude Code 2.1
 From the marketplace in this repository (this one command adds the marketplace and installs the plugin):
 
 ```
-/plugin install followup-suggest --marketplace anhtahaylove/followup-suggest
+/plugin install followup-suggest --marketplace huuhungn/followup-suggest
 ```
 
 Or try it for one session from a local clone:
