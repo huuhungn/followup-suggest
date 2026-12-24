@@ -7,7 +7,7 @@
       "name": "followup-suggest",
       "source": "./",
       "description": "Clickable follow-up prompt suggestions above the Claude Code input box.",
-      "version": "2.1.2",
+      "version": "2.2.0",
       "homepage": "https://github.com/huuhungn/followup-suggest",
       "license": "MIT"
     }

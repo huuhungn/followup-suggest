@@ -2,6 +2,32 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.2.0 (2026-12-24)
+
+- Sending a prompt no longer waits for the mod's store file. Every save was awaited before your prompt went on, and when
+  another session had saved last, a save first read every stored session (up to 100) one at a time. Measured in a real
+  terminal on a busy Windows machine with 99 stored sessions (about 750 KB), from Enter to the request: 10.8 to 14.5 s before
+  (4 runs), 1.2 to 1.9 s now (3 runs). Saves now run behind what you see, only the newest of several waiting saves is
+  written, and the stored sessions are read once per process. Clicking a row, folding the band and typing in the input
+  box do not wait for the store either. The end of a session waits for the saves still in the queue (Claude Code allows
+  about 1.5 s for it).
+- Pruning the stored sessions no longer drops one that registered, or saved its first menu, while the pruning ran, and a
+  long session in use is no longer the first to go once newer ones fill the list.
+- A prompt sent while a resumed session was still loading its saved state overwrote that state: the menu history was lost
+  and a session with `/fu off` was on again. Every hook now waits for the same load.
+- A subagent or teammate that starts its run no longer clears the band or cuts a menu being written.
+- Sending the next typed prompt, `/fu off` and `/fu forget` cut a menu call that is still running (`signal` of `$.model.fork`
+  and `$.model.complete`). Claude Code holds the next turn until such a call returns, so a prompt sent right after an
+  answer had to wait for a menu nobody would see. A call past the 60-second limit is cut too instead of running on.
+  Claude Code 2.1.326 ignores the cut (2.1.358 honors it); there the call ends by itself and its menu is dropped, as before.
+- Point at a row that is cut with `…` and the lines under the rows show the rest of its text (up to two lines). Nothing
+  moves, no hook runs while the pointer moves, and the button right under the row stays free.
+- `/fu` and `/fu show` without a menu say why the last answer has none, for example "the checks removed every row (missing
+  file 1)". `/fu now` no longer says that the model chose silence when it was the checks that removed the rows. Idea from
+  user reports that Claude Code's own suggestions stop without a word (anthropics/claude-code#88391).
+- Chips and titles use Claude Code's theme colors instead of fixed ones, so they stay readable on a light theme.
+- CI runs on Claude Code 2.1.326 and 2.1.358.
+
 ## 2.1.2 (2026-12-24)
 
 - A next or handoff row about a file Claude read, ran or changed in the turn that just finished is no longer dropped as

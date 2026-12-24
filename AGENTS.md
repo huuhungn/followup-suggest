@@ -14,7 +14,7 @@ prompts and shows them as a clickable band above the input box. It never sends a
 
 ## Checks
 
-There is no package.json and no build step. CI (`.github/workflows/ci.yml`) installs Claude Code (2.1.326 and 2.1.357)
+There is no package.json and no build step. CI (`.github/workflows/ci.yml`) installs Claude Code (2.1.326 and 2.1.358)
 and runs, from the repo root:
 
 ```

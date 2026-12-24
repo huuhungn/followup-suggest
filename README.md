@@ -1,12 +1,12 @@
 # followup-suggest
 
-Version 2.1.2.
+Version 2.2.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
 Enter. Nothing is ever sent for you.
 
-![The band above the input box: four suggestions, the last one marked as risky](docs/band.png)
+![The band above the input box: four suggestions, the third one marked as risky; the pointer is on the first row and the rest of its text shows at the bottom](docs/band.png)
 
 ```
 ↳ Suggested next — click a row to add it to the input box (several = do them together)
@@ -31,9 +31,13 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   that turn would clear the menu at once, and Claude Code holds the waiting prompt until the mod's model call returns
   (about two seconds). The next turn gets its menu. A prompt the running turn takes in between tool calls does not count.
 - While a survey holds the band (it answers bare digits), the band steps aside and comes back once the survey is gone.
-- A menu that arrives after you already sent the next prompt, switched the mod off or ran `/fu forget` is discarded.
+- Sending the next typed prompt, `/fu off` and `/fu forget` cut a menu call that is still running, so your prompt does not wait
+  for it, and discard its menu.
+- Saves to the mod's store file run in the background: a sent prompt, a keystroke and the band go first. Only the first
+  hook of a session waits for the store, to load what was saved.
 - The band fits its pane: in a narrow pane a row is cut with `…` to the band's width, counted in terminal cells (wide
-  East Asian letters and emoji take two, combining marks none; a click still adds the full text),
+  East Asian letters and emoji take two, combining marks none; a click still adds the full text). Point at a cut row and
+  the lines under the rows (for a single row, the title) show the rest of its text, up to two lines,
   and when the band is given too few rows the Hide line, then the insert-all line, are dropped first. If you collapsed
   the band (Ctrl+X, then Ctrl+A), a new menu shows a short toast instead of arriving unnoticed.
 - Each row has a tag: **verify** (check or read back what was just produced), **next** (the smallest reversible next
@@ -79,7 +83,7 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
 
 ## Install
 
-Requires Claude Code with the mods API. CI tests every change on Claude Code 2.1.326 and 2.1.357. On an older version without the
+Requires Claude Code with the mods API. CI tests every change on Claude Code 2.1.326 and 2.1.358. On an older version without the
 `model.fork` API the mod prints one notice and stays off for the session.
 
 From the marketplace in this repository (this one command adds the marketplace and installs the plugin):
@@ -104,7 +108,7 @@ placeholder or a question, are not counted).
 
 | Command | What it does |
 |---|---|
-| `/fu` | Add row 1 to the input box (when a menu is shown) |
+| `/fu` | Add row 1 to the input box. Without a menu it says why the last answer has none: a short answer, the model chose silence, the checks removed every row (and which), a background agent, manual mode |
 | `/fu 2`, `/fu 1 3`, `/fu all` | Add rows to the input box. A row the mod already added (✓) whose text is still in the box is skipped; text you typed yourself is not recognised. When every chosen row is skipped, nothing happens. Ranges are not supported (`/fu 1-3` adds row 1) |
 | `/fu no 2`, `/fu no 1 3` | Remove rows from the band and keep them out of later menus: the model is told about the last 10 dismissed rows, and a row that comes back word for word is dropped. `/fu no clear` forgets them. Applies to all sessions |
 | `/fu now` | Ask for a fresh menu for the last finished answer: the way to get suggestions in manual mode, or to ask again. A prompt sent meanwhile discards it; while a menu is still being written it only says so. A row already in the input box keeps its ✓ in the new menu |
@@ -120,8 +124,7 @@ placeholder or a question, are not counted).
 | `/fu forget` | Delete every stored menu, history, recent prompt and dismissed row, for all sessions. Statistics and settings are kept |
 
 Clicking a row, the insert-all line or the folded line does the same as the matching command. Any other argument shows
-the usage line while a menu is shown; without a menu `/fu` only says that there are no suggestions yet (or that the mod
-is off).
+the usage line while a menu is shown; without a menu it gets the same reply as `/fu`.
 
 While a band is shown, a bare digit pressed in an empty input box does the same: `1`-`5` adds that row, `0` adds all
 of them. Claude Code consumes that digit, so a prompt that starts with a digit loses its first character while a band is
@@ -184,8 +187,8 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
 
 ## Troubleshooting
 
-- No band after an answer: the answer may have been short or self-contained (silence is intended). `/fu stats` ends
-  with On. or Off.; `/fu on` switches the mod back on.
+- No band after an answer: type `/fu` and it says why. The answer may have been short or self-contained (silence is
+  intended). `/fu stats` ends with On. or Off.; `/fu on` switches the mod back on.
 - See the raw menu: run `FOLLOWUP_SUGGEST_DEBUG=1 claude -p "..." --output-format stream-json --verbose`. The mod adds a
   `[debug]` line with the first 700 characters of the model output and row counts: `parsed` (after the cleaning and length
   checks), `dropped` (rows each filter removed: `tuned`, `missing`, `checked`, `covered`, `forbidden`, `offTopic`,
