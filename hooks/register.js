@@ -1582,6 +1582,8 @@ export function register(on, options) {
     bandCollapsed = props.isCollapsed === true
     // A survey holds the band and answers bare digits: yield to it, so a digit reaches the survey and not a row.
     if (props.hasSurvey) return theirs
+    // The person opened a subagent's transcript: these rows continue the main conversation, not that agent's.
+    if (props.view && props.view.agentId) return theirs
     const cols = props.bodyColumns
     const past = historyNodes($, Text, Button, !last.length, cols)
     if (!last.length) return past.length ? Box({ flexDirection: "column", children: [...past, theirs] }) : theirs

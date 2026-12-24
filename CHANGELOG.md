@@ -14,6 +14,8 @@ All notable changes to this project. Versions before 2.0 were private builds.
 - A verify row naming an existing path with spaces (`C:/Program Files/...`) is no longer dropped as a missing file.
 - A row naming a route folder in brackets (`app/[id]/page.tsx`, `posts/[id].tsx`) is no longer dropped as a placeholder.
 - `/fu stats` shows how many rows the checks on the finished menu removed and why, counted from this version on. The debug line lists the same counts as `dropped=`.
+- The band is hidden while you look at a subagent's transcript: its rows continue the main conversation.
+- CI runs on Claude Code 2.1.326 and 2.1.357.
 
 ## 2.1.1 (2026-12-03)
 

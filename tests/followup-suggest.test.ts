@@ -2599,3 +2599,12 @@ test('route folders in brackets are part of a path, other brackets are placehold
   for (const t of ['Add a loading state to C:/web/app/[id]/page.tsx', 'Test src/app/[...slug]/route.ts with an empty path', 'Read app/[[...all]]/page.tsx', 'Fix C:/web/pages/posts/[id].tsx', 'Test app/[id]/[slug].tsx']) expect(cleanLine(t)).toBe(t)
   for (const t of ['Read [file name] again', 'Open C:/web/[your folder]/a.ts', 'Fix src/a.ts [optional]', 'Then run ...']) expect(cleanLine(t)).toBe('')
 })
+
+test('the band is hidden while a subagent transcript is in view and comes back with the main one', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await bandAt($, { view: { agentId: 'sub-1' } })).not.toContain('Chạy lại toàn bộ test')
+  expect(await bandAt($, { view: {} })).toContain('Chạy lại toàn bộ test')
+})
