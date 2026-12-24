@@ -12,6 +12,7 @@ type Seen = {
   debug?: string
   fillRefused?: boolean
   noUsage?: boolean
+  forkCut?: (signal: AbortSignal) => Promise<void>
 }
 
 // Stubs answer in Claude Code's place, in the shape the test kit asks for per event.
@@ -60,7 +61,11 @@ function stubs(on: any, forkText: string | null, haikuText: string | null, seen:
     if ((seen.present || []).some((m) => p === m || p.endsWith('/' + m))) return { value: true }
     return { value: !(seen.missing || []).some((m) => p === m || p.endsWith(':' + m) || p.endsWith('/' + m) || p.includes(m + ' ')) }
   })
-  on('model.fork', async (_api: unknown, e: { prompt: string }) => {
+  on('model.fork', async (_api: unknown, e: { prompt: string }, next: any) => {
+    if (seen.forkCut) {
+      await seen.forkCut(next.signal)
+      return { value: { isAnswered: false, reason: 'aborted' } }
+    }
     if (seen.forkStarted) seen.forkStarted()
     if (seen.forkGate) await seen.forkGate
     if (seen.forkThrows) throw new Error('unknown method model.fork')
@@ -100,6 +105,8 @@ const fresh = (): Seen => ({ forkCalls: 0, haikuCalls: 0, draft: '', fills: [], 
 const blank = (): Seen => ({ forkCalls: 0, haikuCalls: 0, draft: '', fills: [], store: {} })
 const band = async ($: any) => JSON.stringify(await $.ui.render({ component: 'AbovePrompt', surface: 'terminal', props: {} }))
 const start = ($: any) => $.session.start({ cwd: 'C:/Users/me' })
+// The mod saves behind what the person sees; /fu stats answers once every save started before it is done.
+const allSaved = ($: any) => $.command.run({ command: 'fu', args: 'stats' })
 
 test('the session fork supplies the menu: tags, star on the first row, no transcript line', async ($, on) => {
   const seen = fresh()
@@ -382,6 +389,7 @@ test('a sent menu moves into the history: a folded line, then /fu log shows what
   b = await band($)
   expect(b).not.toContain('Đóng lịch sử')
   expect(b).toContain('Gợi ý đã đưa (1 lượt')
+  await allSaved($)
   expect((seen.store['band:test-session'] as any).history.length).toBe(1)
 })
 
@@ -442,11 +450,13 @@ test('one menu and one insert-all each update the shared statistics in a single 
   await $.prompt.submit({ text: 'Sửa hàm parse rồi đẩy nhánh hiện tại lên origin' })
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
   expect(writes).toBe(1)
   expect((seen.store.stats as any).shown).toEqual({ NEXT: 2, VERIFY: 1, HANDOFF: 1 })
   expect((seen.store.stats as any).slash).toEqual({ shown: 1, offered: 1 })
   expect((seen.store.stats as any).calls.fork).toBe(1)
   await $.command.run({ command: 'fu', args: 'all' })
+  await allSaved($)
   expect(writes).toBe(2)
   expect((seen.store.stats as any).used).toEqual({ NEXT: 2, VERIFY: 1, HANDOFF: 1 })
   expect((seen.store.stats as any).pos).toEqual({ 0: 1, 1: 1, 2: 1, 3: 1 })
@@ -459,6 +469,7 @@ test('/fu stats reports what the menus cost: model calls, output tokens, cache s
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   await $.turn.complete({ answer: ANSWER + ' Thêm một câu.', durationMs: 1000 })
+  await allSaved($)
   const model = (seen.store.stats as any).calls
   expect(model.fork).toBe(2)
   expect(model.forkOut).toBe(240)
@@ -477,6 +488,7 @@ test('a Haiku fallback is counted in /fu stats', async ($, on) => {
   stubs(on, null, THREE, seen)
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
   expect((seen.store.stats as any).calls.haiku).toBe(1)
   expect((seen.store.stats as any).calls.fork).toBeUndefined()
   const r: any = await $.command.run({ command: 'fu', args: 'stats' })
@@ -509,6 +521,7 @@ test('a fork that reports no usage counts as a call but adds no tokens to the av
   stubs(on, THREE, null, seen)
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
   const model = (seen.store.stats as any).calls
   expect(model.fork).toBe(1)
   expect(model.forkUsage).toBeUndefined()
@@ -525,10 +538,12 @@ test('a row the input box refused (a dialog holds the keys) gets no check mark a
   seen.fillRefused = true
   await $.command.run({ command: 'fu', args: '1' })
   expect(await band($)).not.toContain('✓')
+  await allSaved($)
   expect((seen.store.stats as any).used).toBeUndefined()
   seen.fillRefused = false
   await $.command.run({ command: 'fu', args: '1' })
   expect(await band($)).toContain('✓')
+  await allSaved($)
   expect((seen.store.stats as any).used).toEqual({ VERIFY: 1 })
 })
 
@@ -554,6 +569,7 @@ test('a menu replaced by a new turn without a submitted prompt is kept in the hi
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   await $.turn.start({ turnId: 't2' })
+  await allSaved($)
   expect((seen.store['band:test-session'] as any).history.length).toBe(1)
   expect(await band($)).toContain('gửi 0/3')
 })
@@ -769,6 +785,7 @@ test('/fu hide folds the band into one line without touching the draft', async (
   expect(b).toContain('Gợi ý đang ẩn (3)')
   expect(b).toContain('/fu show')
   expect(seen.fills).toEqual([])
+  await allSaved($)
   expect((seen.store['band:test-session'] as any).collapsed).toBe(true)
 })
 
@@ -944,12 +961,15 @@ test('the band is mirrored into the store so a hot reload does not lose it', asy
   stubs(on, THREE, null, seen)
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
   const saved: any = seen.store['band:test-session']
   expect(saved.last.length).toBe(3)
   expect(saved.enabled).toBe(true)
   await $.command.run({ command: 'fu', args: '2' })
+  await allSaved($)
   expect((seen.store['band:test-session'] as any).used).toEqual([1])
   await $.prompt.submit({ text: 'tiếp tục' })
+  await allSaved($)
   expect((seen.store['band:test-session'] as any).last).toEqual([])
 })
 
@@ -1004,6 +1024,7 @@ test('an unattended session (claude -p, helper runs) never takes a store slot', 
   await start($)
   await $.prompt.submit({ text: 'You are a memory relevance compressor utility.' })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
   expect(seen.store['band:test-session']).toBeUndefined()
   expect(seen.store['bands']).toBeUndefined()
 })
@@ -1028,6 +1049,7 @@ test('saving prunes records with nothing to restore and records older than 30 da
   stubs(on, THREE, null, seen)
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
   const kept = seen.store['bands'] as string[]
   expect(kept).toContain('band:test-session')
   expect(kept.filter((k) => k.startsWith('band:real-')).length).toBe(30)
@@ -1134,6 +1156,7 @@ test('a checked row whose text left the box is added again on /fu, without count
   expect(await band($)).not.toContain('"label":"✓ [')
   await $.command.run({ command: 'fu', args: '2' })
   expect(seen.draft).toBe('Xem diff của file cấu hình')
+  await allSaved($)
   expect(((seen.store.stats as any).used || {}).NEXT).toBe(1)
 })
 
@@ -1235,6 +1258,7 @@ test('an unattended debug run names the skip: [debug] skipped=queued', async ($,
   const r: any = await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(seen.forkCalls).toBe(0)
   expect(r?.text).toContain('[debug] skipped=queued')
+  await allSaved($)
   expect(seen.store['stats']).toBeUndefined() // nothing shown, nothing counted
 })
 
@@ -1332,12 +1356,15 @@ test('/fu rows N sets the row cap, /fu rows auto clears it, bad input explains',
   await start($)
   let r: any = await $.command.run({ command: 'fu', args: 'rows 5' })
   expect(r.text).toContain('tối đa 5 dòng')
+  await allSaved($)
   expect(seen.store.rows).toBe(5)
   r = await $.command.run({ command: 'fu', args: 'rows 9' })
   expect(r.text).toContain('/fu rows 1-5')
+  await allSaved($)
   expect(seen.store.rows).toBe(5)
   r = await $.command.run({ command: 'fu', args: 'rows auto' })
   expect(r.text).toContain('tự động')
+  await allSaved($)
   expect(seen.store.rows).toBeUndefined()
 })
 
@@ -1391,16 +1418,19 @@ test('i18n: /fu lang vi|en pins the language, /fu lang auto clears it, bad input
   stubs(on, THREE, null, seen)
   await start($)
   let r: any = await $.command.run({ command: 'fu', args: 'lang vi' })
+  await allSaved($)
   expect(seen.store['lang']).toBe('vi')
   expect(r.text).toContain('tiếng Việt')
   await $.prompt.submit({ text: 'Now fix the parser and update the config file' })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(await band($)).toContain('Gợi ý tiếp theo')
   r = await $.command.run({ command: 'fu', args: 'lang en' })
+  await allSaved($)
   expect(seen.store['lang']).toBe('en')
   expect(r.text).toContain('English')
   expect(await band($)).toContain('Suggested next')
   r = await $.command.run({ command: 'fu', args: 'lang auto' })
+  await allSaved($)
   expect(seen.store['lang']).toBeUndefined()
   r = await $.command.run({ command: 'fu', args: 'lang fr' })
   expect(r.text).toContain('/fu lang en')
@@ -1420,8 +1450,10 @@ test('i18n: a Vietnamese prompt updates the remembered language', async ($, on) 
   stubs(on, 'NONE', null, seen)
   await start($)
   await $.prompt.submit({ text: 'Kiểm tra lại giúp tôi' })
+  await allSaved($)
   expect(seen.store['lastLang']).toBe('vi')
   await $.prompt.submit({ text: 'Check it again please' })
+  await allSaved($)
   expect(seen.store['lastLang']).toBe('en')
 })
 
@@ -1432,12 +1464,14 @@ test('i18n: an English background-task notification does not change the remember
   stubs(on, THREE, null, seen)
   await start($)
   await $.prompt.submit({ text: 'Kiểm tra lại giúp tôi', origin: { kind: 'composer' } })
+  await allSaved($)
   expect(seen.store['lastLang']).toBe('vi')
   const recent = () => (seen.store['band:test-session'] as { recentUser?: string[] } | undefined)?.recentUser ?? []
   expect(recent()).toContain('Kiểm tra lại giúp tôi')
   const note = 'Background command "Wait for the CI run" completed (exit code 0)'
   await $.prompt.submit({ text: note, isMeta: true, origin: { kind: 'task-notification' } })
   // One diff for both effects: the remembered language, and the recent prompts used to respect what the user forbade.
+  await allSaved($)
   expect({ lastLang: seen.store['lastLang'], notificationInRecent: recent().includes(note) })
     .toEqual({ lastLang: 'vi', notificationInRecent: false })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
@@ -1711,6 +1745,7 @@ test('fix 3: /fu off stops recording prompts', async ($, on) => {
   await start($)
   await $.command.run({ command: 'fu', args: 'off' })
   await $.prompt.submit({ text: 'Đây là một prompt có mật khẩu bí mật 1234' })
+  await allSaved($)
   const saved: any = seen.store['band:test-session']
   expect(saved.enabled).toBe(false)
   expect(JSON.stringify(saved.recentUser)).not.toContain('1234')
@@ -1726,6 +1761,7 @@ test('fix 3: /fu forget deletes every stored session, keeps statistics and setti
   await start($)
   await $.prompt.submit({ text: 'Sửa hàm parse' })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
   expect(seen.store['band:test-session']).toBeDefined()
   const statsBefore = JSON.stringify(seen.store['stats'])
   const r: any = await $.command.run({ command: 'fu', args: 'forget' })
@@ -1931,8 +1967,10 @@ test('counted rows survive restoration without restoring absent draft check mark
   expect(await band($)).not.toContain('✓')
   await $.command.run({ command: 'fu', args: '1' })
   expect(seen.draft).toBe('/code-review high')
+  await allSaved($)
   expect(seen.store.stats).toEqual({ used: { NEXT: 1 }, pos: { '0': 1 }, slash: { used: 1 } })
   await $.prompt.submit({ text: '/code-review high' })
+  await allSaved($)
   expect((seen.store['band:test-session'] as any).history[0].items[0].state).toBe('sent')
 })
 
@@ -1945,6 +1983,7 @@ test('legacy saved used rows remain counted after resume clears their check mark
   stubs(on, 'NONE', null, seen)
   expect(await band($)).not.toContain('✓')
   await $.command.run({ command: 'fu', args: '1' })
+  await allSaved($)
   expect((seen.store.stats as any).used.VERIFY).toBe(1)
   expect((seen.store['band:test-session'] as any).counted).toEqual([0])
 })
@@ -1973,6 +2012,7 @@ for (const key of ['band:test-session', 'bands']) {
     proceed.release()
     await Promise.all([pending, forgetting])
     expect(visible).not.toContain('[verify]')
+    await allSaved($)
     expect(seen.store['band:test-session']).toBeUndefined()
     expect(seen.store.bands).toBeUndefined()
     expect(await band($)).not.toContain('[verify]')
@@ -1995,6 +2035,7 @@ test('/fu forget preserves a newer menu generated while deletion is pending', as
   expect(await band($)).toContain('[verify]')
   proceed.release()
   await Promise.all([forgetting, newer])
+  await allSaved($)
   expect(seen.forkCalls).toBe(2)
   expect((seen.store['band:test-session'] as any).last.length).toBe(3)
   expect((seen.store['band:test-session'] as any).history).toEqual([])
@@ -2022,6 +2063,7 @@ for (const boundary of ['initial load', 'command listing']) {
     expect(seen.forkCalls).toBe(0)
     expect(seen.haikuCalls).toBe(0)
     expect(result?.text).toBeFalsy()
+    await allSaved($)
     expect(seen.store['band:test-session']).toBeUndefined()
     expect(seen.store.bands).toBeUndefined()
   })
@@ -2041,6 +2083,7 @@ for (const outcome of ['silent', 'error']) {
     const result: any = await pending
     expect(seen.haikuCalls).toBe(1)
     expect(result?.text).toBeFalsy()
+    await allSaved($)
     expect(seen.store['band:test-session']).toBeUndefined()
   })
 }
@@ -2058,6 +2101,7 @@ test('/fu forget invalidates a fork already waiting for its answer', async ($, o
   fork.release()
   await pending
   expect(await band($)).not.toContain('[verify]')
+  await allSaved($)
   expect(seen.store['band:test-session']).toBeUndefined()
   expect(seen.store.bands).toBeUndefined()
 })
@@ -2081,6 +2125,7 @@ test('/fu forget invalidates the fork before its first store await completes', a
   expect(await band($)).not.toContain('[verify]')
   proceed.release()
   await forgetting
+  await allSaved($)
   expect(seen.store['band:test-session']).toBeUndefined()
 })
 
@@ -2096,6 +2141,7 @@ test('/fu forget prevents resurrection while the completed fork is grounding pat
   proceed.release()
   await pending
   expect(await band($)).not.toContain('parser.ts')
+  await allSaved($)
   expect(seen.store['band:test-session']).toBeUndefined()
   expect(seen.store.bands).toBeUndefined()
 })
@@ -2108,6 +2154,7 @@ test('a long latest request retains its first and last anchors and middle prohib
   await $.prompt.submit({ text })
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
   const remembered = (seen.store['band:test-session'] as any).recentUser
   expect(remembered.join('\n').length <= 4000).toBe(true)
   expect(remembered.join('\n')).toContain('first.ts')
@@ -2141,6 +2188,7 @@ test('long requests with constraints the local filter cannot enforce stay silent
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(await band($)).not.toContain('Deploy the parser')
   expect(seen.forkCalls).toBe(0)
+  await allSaved($)
   expect((seen.store['band:test-session'] as any).recentUser.join('\n')).toContain('Only read files')
 })
 
@@ -2163,6 +2211,7 @@ test('/fu rows 1 limits the first menu and its model hint, before any usage', as
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(seen.forkPrompt).toContain('at most 1')
+  await allSaved($)
   expect((seen.store['band:test-session'] as any).last.length).toBe(1)
 })
 
@@ -2231,6 +2280,7 @@ test('/fu forget does not launch the fallback when an invalidated fork cannot an
   fork.release()
   await pending
   expect(seen.haikuCalls).toBe(0)
+  await allSaved($)
   expect(seen.store['band:test-session']).toBeUndefined()
 })
 
@@ -2275,6 +2325,7 @@ test('/fu forget prevents a store write after the fork has started updating stat
   proceed.release()
   await pending
   expect(await band($)).not.toContain('[verify]')
+  await allSaved($)
   expect(seen.store['band:test-session']).toBeUndefined()
   expect(seen.store.bands).toBeUndefined()
 })
@@ -2285,12 +2336,14 @@ test('/fu style steers every later menu until it is switched off', async ($, on)
   await start($)
   const set: any = await $.command.run({ command: 'fu', args: 'style Prefer checks that only read files, never run tests' })
   expect(set.text).toContain('Prefer checks that only read files, never run tests')
+  await allSaved($)
   expect(seen.store.style).toBe('Prefer checks that only read files, never run tests')
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(seen.forkPrompt).toContain('Prefer checks that only read files, never run tests')
   const shown: any = await $.command.run({ command: 'fu', args: 'style' })
   expect(shown.text).toContain('Prefer checks that only read files, never run tests')
   await $.command.run({ command: 'fu', args: 'style off' })
+  await allSaved($)
   expect(seen.store.style).toBeUndefined()
   await $.prompt.submit({ text: 'tiếp tục sửa hàm parse cho đúng' })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
@@ -2309,6 +2362,7 @@ test('/fu no N removes the row, keeps the other marks, and keeps it out of later
   expect(after).not.toContain('Xem diff của file cấu hình')
   expect(after).toContain('Chạy lại toàn bộ test của thay đổi này')
   expect(after).toContain('✓ ') // the handoff row, now row 2, keeps its check mark
+  await allSaved($)
   expect(seen.store.avoid).toEqual(['Xem diff của file cấu hình'])
   // The next menu: the model is told, and the same row is dropped even if it comes back.
   await $.prompt.submit({ text: 'tiếp tục sửa hàm parse cho đúng' })
@@ -2319,6 +2373,7 @@ test('/fu no N removes the row, keeps the other marks, and keeps it out of later
   expect(next).not.toContain('Xem diff của file cấu hình')
   const cleared: any = await $.command.run({ command: 'fu', args: 'no clear' })
   expect(cleared.text).toBeTruthy()
+  await allSaved($)
   expect(seen.store.avoid).toBeUndefined()
 })
 
@@ -2340,6 +2395,7 @@ test('/fu manual skips the model after each answer; /fu now asks for the last on
   await start($)
   const m: any = await $.command.run({ command: 'fu', args: 'manual' })
   expect(m.text).toContain('/fu now')
+  await allSaved($)
   expect(seen.store.manual).toBe(true)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(seen.forkCalls).toBe(0)
@@ -2351,6 +2407,7 @@ test('/fu manual skips the model after each answer; /fu now asks for the last on
   const stats: any = await $.command.run({ command: 'fu', args: 'stats' })
   expect(stats.text).toContain('/fu now')
   await $.command.run({ command: 'fu', args: 'auto' })
+  await allSaved($)
   expect(seen.store.manual).toBeUndefined()
   await $.prompt.submit({ text: 'tiếp tục sửa hàm parse cho đúng' })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
@@ -2384,6 +2441,7 @@ test('/fu now in automatic mode asks again for the last answer', async ($, on) =
   const b = await band($)
   expect(b).toContain('[kiểm chứng]')
   expect(b.split('"label":"✓ ').length - 1).toBe(1) // only the row still in the box carries a mark
+  await allSaved($)
   const history = (seen.store['band:test-session'] as any).history
   expect(history.length).toBe(1) // the replaced menu went into the history
   expect(history[0].items[0].state).toBe('inserted')
@@ -2396,6 +2454,7 @@ test('/fu forget also deletes the dismissed rows and the remembered answer', asy
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   await $.command.run({ command: 'fu', args: 'no 2' })
   await $.command.run({ command: 'fu', args: 'forget' })
+  await allSaved($)
   expect(seen.store.avoid).toBeUndefined()
   const now: any = await $.command.run({ command: 'fu', args: 'now' })
   expect(now.text).toBeTruthy()
@@ -2471,6 +2530,7 @@ test('a dismissal moves the counted marks too, so a reinserted row is not counte
   seen.draft = '' // the user clears the box
   await $.prompt.change({ text: '' })
   await $.command.run({ command: 'fu', args: '2' })
+  await allSaved($)
   expect((seen.store.stats as any).used.HANDOFF).toBe(1)
   expect(seen.fills.length).toBe(2)
 })
@@ -2520,6 +2580,7 @@ test('a next step on a file the agent worked on in this turn is offered although
   expect(b).toContain('login.ts')
   expect(b).toContain('Tóm tắt thay đổi')
   expect(b).not.toContain('notes_cli.py')
+  await allSaved($)
   expect((seen.store.stats as any).dropped).toEqual({ offTopic: 1 })
   const r: any = await $.command.run({ command: 'fu', args: 'stats' })
   expect(r.text).toContain('Bộ lọc đã bỏ 1 dòng (file của việc khác 1).')
@@ -2579,6 +2640,7 @@ test('a verify row is kept when its path with spaces exists, and dropped when no
   expect(b).toContain('My Report')
   expect(b).not.toContain('gone')
   expect(b).not.toContain('John.Doe')
+  await allSaved($)
   expect((seen.store.stats as any).dropped).toEqual({ missing: 3 })
 })
 
@@ -2607,4 +2669,284 @@ test('the band is hidden while a subagent transcript is in view and comes back w
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(await bandAt($, { view: { agentId: 'sub-1' } })).not.toContain('Chạy lại toàn bộ test')
   expect(await bandAt($, { view: {} })).toContain('Chạy lại toàn bộ test')
+})
+
+// ---- 2.2: nothing the person waits for waits for the store ------------------------------------------------------------
+test('a sent prompt, a new turn and the band do not wait for the store', async ($, on) => {
+  const seen = fresh(), writing = gate()
+  stubs(on, THREE, null, seen)
+  await start($)
+  seen.storeSetGate = () => writing.promise // the shared store file is slow or locked: no write finishes
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await band($)).toContain('Chạy lại toàn bộ test')
+  await $.command.run({ command: 'fu', args: '1' })
+  expect(await band($)).toContain('✓ [kiểm chứng]')
+  await $.prompt.submit({ text: 'một câu hoàn toàn khác' })
+  await $.turn.start({ turnId: 't2' })
+  expect(await band($)).not.toContain('Gợi ý tiếp theo')
+  writing.release()
+  seen.storeSetGate = undefined
+  await allSaved($)
+  const kept = seen.store['band:test-session'] as any
+  expect(kept.last).toEqual([])
+  expect(kept.history.length).toBe(1)
+  expect(kept.recentUser).toEqual(['một câu hoàn toàn khác'])
+  expect((seen.store.stats as any).used).toEqual({ VERIFY: 1 })
+})
+
+test('of the saves waiting in the queue only the newest is written', async ($, on) => {
+  const seen = fresh(), writing = gate()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
+  let writes = 0
+  seen.storeSetGate = async (key) => { if (key === 'band:test-session') { writes += 1; await writing.promise } }
+  for (const args of ['1', '2', '3', 'hide', 'show']) await $.command.run({ command: 'fu', args })
+  writing.release()
+  await allSaved($)
+  expect(writes <= 2).toBe(true)
+  expect((seen.store['band:test-session'] as any).used).toEqual([0, 1, 2])
+})
+
+test('the other stored sessions are read once per process, not whenever another session saved last', async ($, on) => {
+  const seen = fresh()
+  const other = { at: Date.now(), enabled: true, recentUser: [], last: [{ tag: 'VERIFY', text: 'Đọc lại file x' }], used: [], history: [] }
+  seen.store['band:other'] = other
+  seen.store.bands = ['band:other']
+  let reads = 0
+  seen.storeGetGate = async (key) => { if (key === 'band:other') reads += 1 }
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
+  expect(reads).toBe(1)
+  seen.store.bands = ['band:test-session', 'band:other'] // the other session saved after this one
+  await $.command.run({ command: 'fu', args: '1' })
+  await allSaved($)
+  expect(reads).toBe(1)
+  expect(seen.store.bands).toEqual(['band:test-session', 'band:other'])
+})
+
+test('a session that registers while the index is being pruned keeps its place in it', async ($, on) => {
+  const seen = fresh()
+  seen.store['band:other'] = { at: Date.now(), enabled: true, recentUser: [], last: [{ tag: 'VERIFY', text: 'Đọc lại file x' }], used: [], history: [] }
+  seen.store.bands = ['band:other']
+  seen.storeGetGate = async (key) => { if (key === 'band:other') seen.store.bands = ['band:other', 'band:late'] }
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
+  expect(seen.store.bands).toEqual(['band:other', 'band:late', 'band:test-session'])
+})
+
+test('a session that saves its first menu while the index is being pruned keeps its record', async ($, on) => {
+  const seen = fresh()
+  const empty = { at: Date.now(), enabled: true, recentUser: ['x'], last: [], used: [], history: [] }
+  seen.store['band:other'] = empty
+  seen.store.bands = ['band:other']
+  let reads = 0
+  seen.storeGetGate = async (key) => { if (key === 'band:other' && ++reads === 2) seen.store[key] = { ...empty, last: [{ tag: 'VERIFY', text: 'Đọc lại file x' }] } }
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
+  expect((seen.store['band:other'] as any).last.length).toBe(1)
+  expect(seen.store.bands).toEqual(['band:other', 'band:test-session'])
+})
+
+test('a session in use moves back to the end of the index before newer ones push it out', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
+  const others = Array.from({ length: 60 }, (_, i) => 'band:s' + i)
+  for (const key of others) seen.store[key] = { at: Date.now(), enabled: false }
+  seen.store.bands = ['band:test-session', ...others]
+  await $.command.run({ command: 'fu', args: '1' })
+  await allSaved($)
+  expect(seen.store.bands).toEqual([...others, 'band:test-session'])
+})
+
+test('the end of the session waits for the saves still in the queue', async ($, on) => {
+  const seen = fresh(), writing = gate()
+  stubs(on, THREE, null, seen)
+  let ended = false
+  on('session.end', () => { ended = true; return { sessionId: 'test-session' } })
+  await start($)
+  seen.storeSetGate = () => writing.promise
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const ending = $.session.end({ reason: 'prompt_input_exit' })
+  await new Promise((r) => setTimeout(r, 50))
+  expect(ended).toBe(false)
+  writing.release()
+  await ending
+  expect(ended).toBe(true)
+  expect((seen.store['band:test-session'] as any).last.length).toBe(3)
+})
+
+test('a prompt sent while a resumed session is still loading waits for what was saved, not over it', async ($, on) => {
+  const seen = fresh(), loading = gate()
+  const history = [{ at: Date.now(), items: [{ tag: 'VERIFY', text: 'Đọc lại file x', state: 'unused' }] }]
+  seen.store['band:test-session'] = { at: Date.now(), enabled: false, recentUser: [], last: [], used: [], history }
+  seen.store.bands = ['band:test-session']
+  seen.storeGetGate = (key) => (key === 'band:test-session' ? loading.promise : Promise.resolve())
+  stubs(on, THREE, null, seen)
+  await start($)
+  const drawing = band($) // the first draw starts the load
+  await new Promise((r) => setTimeout(r, 50))
+  const sending = $.prompt.submit({ text: 'một câu hoàn toàn khác' })
+  await new Promise((r) => setTimeout(r, 50))
+  loading.release()
+  await Promise.all([drawing, sending])
+  await allSaved($)
+  const kept = seen.store['band:test-session'] as any
+  expect(kept.enabled).toBe(false) // /fu off outlives the resume
+  expect(kept.history.length).toBe(1)
+})
+
+test('a subagent starting its run leaves the menu, and one being written, alone', async ($, on) => {
+  const seen = fresh(), started = gate(), answered = gate()
+  seen.forkStarted = () => started.release()
+  seen.forkGate = answered.promise
+  stubs(on, THREE, null, seen)
+  await start($)
+  const pending = $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await started.promise
+  await $.turn.start({ turnId: 's1', agentId: 'sub-1' })
+  answered.release()
+  await pending
+  expect(await band($)).toContain('Chạy lại toàn bộ test')
+  await $.turn.start({ turnId: 's2', agentId: 'sub-1' })
+  expect(await band($)).toContain('Chạy lại toàn bộ test')
+})
+
+for (const move of ['prompt', 'off', 'forget']) {
+  test('moving on (' + move + ') cuts the model call that is still running', async ($, on) => {
+    const seen = fresh(), started = gate(), cut = gate()
+    seen.forkCut = async (signal) => {
+      signal.addEventListener('abort', () => cut.release())
+      started.release()
+      await cut.promise // answers only once it is cut
+    }
+    stubs(on, THREE, THREE, seen)
+    await start($)
+    const pending = $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+    await started.promise
+    if (move === 'prompt') await $.prompt.submit({ text: 'một câu hoàn toàn khác' })
+    else await $.command.run({ command: 'fu', args: move })
+    // 2.1.326 takes the signal but does not pass the abort on: there the call ends by itself and only its menu is dropped.
+    // A test cannot read the version; $.vcs came after 2.1.326. Every newer version has to cut the call.
+    if (!('vcs' in $)) cut.release()
+    await pending
+    expect(seen.haikuCalls).toBe(0)
+    expect(await band($)).not.toContain('Gợi ý tiếp theo')
+    await allSaved($)
+    expect((seen.store.stats as any)?.calls).toBeUndefined() // a cut call has no duration worth averaging
+  })
+}
+
+// ---- 2.2: the rest of a cut row, on hover -------------------------------------------------------------------------------
+const tipsOf = (tree: any) => {
+  const out: any[] = []
+  const walk = (n: any) => { if (n && typeof n === 'object') { if (n.hover?.display === 'flex') out.push(n); (n.children ?? []).forEach(walk) } }
+  walk(tree)
+  return out.map((n) => ({ scope: n.hover.scope, lines: n.children.map((c: any) => c.children[0]) }))
+}
+const hoverOf = (tree: any, key: string) => {
+  let found: any
+  const walk = (n: any) => { if (n && typeof n === 'object') { if (n.props?.key === key) found = n; (n.children ?? []).forEach(walk) } }
+  walk(tree)
+  return found?.hover?.scope
+}
+
+test('hovering a cut row shows the rest of its text over the Hide line, padded to the band width', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: ' + LONG + '\nVERIFY: Chạy lại test', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const tree: any = await $.ui.render({ component: 'AbovePrompt', surface: 'terminal', props: { bodyColumns: 80 } })
+  const tips = tipsOf(tree)
+  expect(tips.length).toBe(1) // the second row fits
+  expect(tips[0].scope).toBe(hoverOf(tree, 'fu-0'))
+  expect(hoverOf(tree, 'fu-1')).toBeUndefined()
+  for (const line of tips[0].lines) expect(displayWidth(line)).toBe(80)
+  // What the row shows plus what the tip shows is the whole text, and the tip starts at a whole word.
+  const row = keyed(tree).find((n: any) => n.key === 'fu-0').label.replace(/^.*★ /, '').replace('…', '')
+  const rest = tips[0].lines.join(' ').replace(/ +/g, ' ').trim().replace(/^… /, '')
+  expect(LONG.endsWith(' ' + rest)).toBe(true)
+  expect(row.length + rest.length >= LONG.length - 1).toBe(true)
+})
+
+test('the rest of a long row takes two lines in a narrow band when insert-all is there to cover, one otherwise', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: ' + LONG + '\nVERIFY: Chạy lại test', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const at = async (props: any) => tipsOf(await $.ui.render({ component: 'AbovePrompt', surface: 'terminal', props }))
+  const two = await at({ bodyColumns: 50 })
+  expect(two[0].lines.length).toBe(2)
+  for (const line of two[0].lines) expect(displayWidth(line)).toBe(50)
+  // No room for the Hide line: nothing to draw over. A very narrow band: no room for the text.
+  expect(await at({ bodyColumns: 50, maxRows: 4 })).toEqual([])
+  expect(await at({ bodyColumns: 24 })).toEqual([])
+  expect(await at({ bodyColumns: 500 })).toEqual([])
+  await $.command.run({ command: 'fu', args: 'no 2' })
+  const one = await at({ bodyColumns: 50 })
+  expect(one[0].lines.length).toBe(1)
+  expect(one[0].lines[0].trimEnd().endsWith('…')).toBe(true)
+})
+
+test('the rest of a row never covers the button right under that row', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'VERIFY: ' + LONG + '\nNEXT: ' + LONG.replace('file', 'tệp') + ' nữa', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const draw = async () => (await $.ui.render({ component: 'AbovePrompt', surface: 'terminal', props: { bodyColumns: 50 } })) as any
+  // Two rows: the first may take insert-all's line too, the last leaves it free.
+  expect(tipsOf(await draw()).map((tip) => tip.lines.length)).toEqual([2, 1])
+  await $.command.run({ command: 'fu', args: 'no 2' })
+  // One row with Hide right under it: the tip is part of the first line, the title, and leaves its "[-]" mark free.
+  const tree = await draw()
+  const first = tree.children[0]
+  expect(tipsOf(first).length).toBe(1)
+  expect(tipsOf(tree).length).toBe(1)
+  expect(displayWidth(tipsOf(first)[0].lines[0])).toBe(46)
+})
+
+// ---- 2.2: why there is no menu ------------------------------------------------------------------------------------------
+test('/fu says why the last answer has no menu', async ($, on) => {
+  const seen = blank()
+  stubs(on, 'NONE', null, seen)
+  await start($)
+  const why = async (args = '') => ((await $.command.run({ command: 'fu', args })) as any).text
+  expect(await why()).toBe('no suggestions yet.')
+  await $.turn.complete({ answer: 'Done.', durationMs: 1000 })
+  expect(await why()).toBe('no suggestions yet. No menu after the last answer: it was very short.')
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await why('show')).toContain('the model had nothing worth suggesting')
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000, isAborted: true })
+  expect(await why()).toContain('interrupted or ended in an error')
+  seen.agents = [{ id: 'a1', status: 'running' }]
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await why()).toContain('a background agent was still working')
+  await $.command.run({ command: 'fu', args: 'manual' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await why()).toContain('manual mode is on')
+})
+
+test('when the filters emptied the menu, /fu and /fu now name them instead of saying the model chose silence', async ($, on) => {
+  const seen = blank()
+  stubs(on, 'NEXT: Run the parser tests', null, seen)
+  await start($)
+  await $.prompt.submit({ text: 'Fix the parser. Do not run anything.' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const want = 'No menu after the last answer: the checks removed every row (action you ruled out 1).'
+  expect(((await $.command.run({ command: 'fu', args: '' })) as any).text).toBe('no suggestions yet. ' + want)
+  expect(((await $.command.run({ command: 'fu', args: 'now' })) as any).text).toBe(want)
+})
+
+test('i18n: both languages word the same reasons and filters', () => {
+  for (const table of ['why', 'filters', 'tags'] as const) expect(Object.keys(STRINGS.en[table]).sort()).toEqual(Object.keys(STRINGS.vi[table]).sort())
 })
