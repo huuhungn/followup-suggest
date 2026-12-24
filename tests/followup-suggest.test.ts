@@ -3,7 +3,7 @@ import { pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeT
 
 type Seen = {
   forkCalls: number; haikuCalls: number; draft: string; fills: string[]; attended?: string; forkThrows?: boolean
-  store: Record<string, unknown>; missing?: string[]; forkPrompt?: string; forkGate?: Promise<void>; forkStarted?: () => void
+  store: Record<string, unknown>; missing?: string[]; present?: string[]; forkPrompt?: string; forkGate?: Promise<void>; forkStarted?: () => void
   storeGetGate?: (key: string) => Promise<void>; existsGate?: () => Promise<void>
   commandsGate?: () => Promise<void>; haikuGate?: () => Promise<void>; haikuThrows?: boolean
   storeSetGate?: (key: string) => Promise<void>; storeDeleteGate?: (key: string) => Promise<void>
@@ -56,7 +56,9 @@ function stubs(on: any, forkText: string | null, haikuText: string | null, seen:
     // The host resolves the path first: on Windows a POSIX path lands on the current drive (C:\home\...), on Linux a
     // Windows path is relative and lands under the working directory (/home/runner/.../C:/nope/...).
     const p = String(e.path).replace(/\\/g, '/')
-    return { value: !(seen.missing || []).some((m) => p === m || p.endsWith(':' + m) || p.endsWith('/' + m)) }
+    // A missing path does not start existing when the words after it are added: only paths listed in `present` do.
+    if ((seen.present || []).some((m) => p === m || p.endsWith('/' + m))) return { value: true }
+    return { value: !(seen.missing || []).some((m) => p === m || p.endsWith(':' + m) || p.endsWith('/' + m) || p.includes(m + ' ')) }
   })
   on('model.fork', async (_api: unknown, e: { prompt: string }) => {
     if (seen.forkStarted) seen.forkStarted()
@@ -2497,6 +2499,9 @@ test('forbiddenVerbs reads neither ordinary words with "dung" or "tránh" nor a 
   expect(forbiddenVerbs('không xóa file được tạo hôm qua')).toEqual(['xóa'])
   expect(forbiddenVerbs('không push khi được hỏi')).toEqual(['push'])
   expect(forbiddenVerbs('không được chạy lại')).toEqual(['chạy'])
+  for (const t of ['nhớ dung push', 'ok dung push nhe', '- dung push', '"dung push"', 'đừng push được không?', "don't push\nĐược rồi làm tiếp", 'Không push\nĐược, làm tiếp đi']) {
+    expect(forbiddenVerbs(t)).toEqual(['push'])
+  }
 })
 
 test('a next step on a file the agent worked on in this turn is offered although the request does not name it', async ($, on) => {
@@ -2519,23 +2524,59 @@ test('a next step on a file the agent worked on in this turn is offered although
   expect(r.text).toContain('Bộ lọc đã bỏ 1 dòng (file của việc khác 1).')
 })
 
-test('an edit does not count as a check of the file it changed', () => {
-  const row = [{ tag: 'VERIFY', text: 'Đọc lại C:/app/a.ts' }]
-  expect(dropAlreadyChecked(row, [{ wrote: 'c:/app/a.ts' }])).toEqual(row)
+test('an edit makes a command stop counting as a check, but its files stay part of this turn', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'VERIFY: Đọc lại C:/app/src/login.ts\nNEXT: Sửa C:/app/src/auth.ts\nHANDOFF: Tóm tắt C:/app/lib', null, seen)
+  await start($)
+  await $.prompt.submit({ text: 'Vì sao đăng nhập bị lỗi?' })
+  await $.turn.start({ turnId: 't1' })
+  await $.tool.call({ tool: 'Bash', command: 'cat C:/app/src/auth.ts C:/app/src/login.ts' })
+  await $.tool.call({ tool: 'Bash', command: 'cat C:/app/lib/util.ts' })
+  await $.tool.call({ tool: 'Edit', file_path: 'C:/app/src/login.ts', old_string: 'a', new_string: 'b' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const b = await band($)
+  expect(b).toContain('Đọc lại C:/app/src/login.ts')
+  expect(b).toContain('Sửa C:/app/src/auth.ts')
+  expect(b).toContain('Tóm tắt C:/app/lib')
 })
 
-test('a verify row whose Windows path has spaces is kept; a missing complete path is still dropped', async ($, on) => {
+test('a ban survives a next prompt that starts with "Được rồi"', async ($, on) => {
   const seen = fresh()
-  seen.missing = ['C:/Program', 'C:/gone/a.ts', 'C:/gone/dir']
-  stubs(on, 'VERIFY: Đọc C:/Program Files/App/config.json và xác nhận cổng\nVERIFY: Đọc C:/gone/a.ts rồi so với src/b.ts\nVERIFY: Liệt kê C:/gone/dir, rồi xem src/c.ts', null, seen)
+  stubs(on, 'NEXT: Push nhánh fix/login lên origin\nNEXT: Xem diff của file cấu hình', null, seen)
+  await start($)
+  await $.prompt.submit({ text: 'Sửa lỗi login, không push' })
+  await $.prompt.submit({ text: 'Được rồi, viết thêm test cho phần này' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const b = await band($)
+  expect(b).toContain('Xem diff')
+  expect(b).not.toContain('Push nhánh')
+})
+
+test('a long prompt that reports a failure still gets a menu', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.prompt.submit({ text: 'Mô tả lỗi. '.repeat(250) + '\nKhông gửi được DM cho khách.\n' + 'Chi tiết thêm. '.repeat(250) })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await band($)).toContain('Chạy lại toàn bộ test')
+})
+
+test('a verify row is kept when its path with spaces exists, and dropped when no longer reading of it does', async ($, on) => {
+  const seen = fresh()
+  seen.missing = ['C:/Program', 'C:/me/My', 'C:/gone/a.ts', 'C:/gone/dir', 'C:/John.Doe']
+  seen.present = ['C:/Program Files (x86)/App/config.json', 'C:/me/My Report.docx']
+  stubs(on, 'VERIFY: Đọc C:/Program Files (x86)/App/config.json và xác nhận cổng\nVERIFY: Mở C:/me/My Report.docx.\nVERIFY: Đọc C:/gone/a.ts rồi so với src/b.ts\nVERIFY: Đọc C:/gone/dir và so với src/c.ts\nVERIFY: Đọc C:/John.Doe Smith/x.json', null, seen)
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   const b = await band($)
   expect(b).toContain('Program Files')
+  expect(b).toContain('My Report')
   expect(b).not.toContain('gone')
+  expect(b).not.toContain('John.Doe')
+  expect((seen.store.stats as any).dropped).toEqual({ missing: 3 })
 })
 
 test('route folders in brackets are part of a path, other brackets are placeholders', () => {
-  for (const t of ['Add a loading state to C:/web/app/[id]/page.tsx', 'Test src/app/[...slug]/route.ts with an empty path', 'Read app/[[...all]]/page.tsx']) expect(cleanLine(t)).toBe(t)
+  for (const t of ['Add a loading state to C:/web/app/[id]/page.tsx', 'Test src/app/[...slug]/route.ts with an empty path', 'Read app/[[...all]]/page.tsx', 'Fix C:/web/pages/posts/[id].tsx', 'Test app/[id]/[slug].tsx']) expect(cleanLine(t)).toBe(t)
   for (const t of ['Read [file name] again', 'Open C:/web/[your folder]/a.ts', 'Fix src/a.ts [optional]', 'Then run ...']) expect(cleanLine(t)).toBe('')
 })

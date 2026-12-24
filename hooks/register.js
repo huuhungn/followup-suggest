@@ -327,11 +327,18 @@ export function existsTarget(p) {
   return msys ? msys[1].toUpperCase() + ":" + msys[2] : s
 }
 
-// PATH_RE stops at a space, so C:/Program Files/app/x.ts is found as C:/Program: when the text goes on to a further
-// separator, a missing match without a file extension is only the front of a path and proves nothing.
-function cutAtSpace(text, p) {
-  const rest = String(text).slice(String(text).indexOf(p) + p.length)
-  return !/\.\w+$/.test(p) && /^ [^,;:"'()<>|*?]*[\\/]/.test(rest)
+// PATH_RE stops at a space, so C:/Program Files/app/x.ts is found as C:/Program: before a path counts as missing, the
+// words after it are added back one at a time.
+const MAX_PATH_WORDS = 6
+async function existsWithSpaces($, text, p) {
+  const rest = text.slice(text.indexOf(p) + p.length)
+  const words = /^ [^,;"'<>|*?:]*/.exec(rest)?.[0].trim().split(" ").slice(0, MAX_PATH_WORDS) || []
+  let candidate = p
+  for (const word of words) {
+    candidate += " " + word
+    if (await $.fs.exists(existsTarget(candidate.replace(/[.!]+$/, "")))) return true
+  }
+  return false
 }
 
 async function dropMissingPaths($, items) {
@@ -350,7 +357,10 @@ async function dropMissingPaths($, items) {
           const anchor = existsTarget(p.split("/").slice(0, 3).join("/"))
           try { if (!(await $.fs.exists(anchor))) exists = true } catch (err) { exists = true }
         }
-        if (!exists && !cutAtSpace(item.text, p)) { ok = false; break }
+        if (!exists) {
+          try { exists = await existsWithSpaces($, item.text, p) } catch (err) { exists = true }
+        }
+        if (!exists) { ok = false; break }
       }
     }
     if (ok) kept.push(item)
@@ -397,16 +407,21 @@ const NOT_VERBS = new Set(["có", "cần", "phải", "thể", "nên", "làm", "�
 const MAX_USER_TEXT = 4000
 let recentUser = []
 
-// Each cue starts a word. "dung" is "đừng" typed without accents, but also "nội dung", "sử dụng" or "dung lượng": it counts
-// only at the start of a clause. "không gửi được", "không đăng nhập được" report a failure and forbid nothing
-// ("không xóa file được tạo hôm qua" is a passive and still forbids).
-const PROHIBITION = /(?<![\p{L}\p{M}])(?:không|khong|đừng|(?<=(?:^|[.,;:!?\n(])\s*)dung(?!\s+lượng)|cấm|tránh(?!\s+ảnh\s+hưởng)|do\s+not|don['’]?t|never|without)\s+(?:được\s+|cần\s+|nên\s+|hề\s+)?(\p{L}+)(?!\p{L})(?!\s+được(?!\p{L})|\s+(?!nếu|khi|mà)\p{L}+\s+được(?:\s+(?:nữa|vào|vì|do|ạ|à))?\s*(?:[.,;:!?\n)]|$))/giu
+// Each cue starts a word. "dung" is "đừng" typed without accents, but also half of "nội dung", "dung lượng" and, without
+// accents, "sử dụng", "người dùng", "xây dựng" ...: those pairs are left out.
+const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|sử|su|áp|ap|xây|xay|người|nguoi|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|bao|công|cong|thông|thong|lợi|loi)\\s+)dung(?!\\s+(?:lượng|luong|sai|tích|tich)(?!\\p{L}))"
+const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])(không|khong|đừng|" + DUNG + "|cấm|tránh(?!\\s+ảnh\\s+hưởng)|do\\s+not|don['’]?t|never|without)\\s+(?:được\\s+|cần\\s+|nên\\s+|hề\\s+)?(\\p{L}+)", "giu")
+// What follows "không <verb>" when it reports a failure and forbids nothing: "không gửi được", "không đăng nhập được."
+// The same line only: the next prompt often starts with "Được rồi". "không xóa file được tạo hôm qua" is a passive: a ban.
+const FAILED = /^[^\S\n]+(?:được(?!\p{L})|(?!(?:nếu|khi|mà)\s)\p{L}+[^\S\n]+được(?:[^\S\n]+(?:nữa|vào|vì|do|ạ|à))?[^\S\n]*(?:[.,;:!?\n)]|$))/iu
+const reportsFailure = (text, m) => /^kh[ôo]ng$/i.test(m[1]) && FAILED.test(text.slice(m.index + m[0].length))
 
 export function forbiddenVerbs(text) {
   const out = new Set()
-  for (const m of String(text ?? "").normalize("NFC").matchAll(PROHIBITION)) {
-    const verb = m[1].toLowerCase()
-    if (verb.length > 1 && !NOT_VERBS.has(verb)) out.add(verb)
+  const t = String(text ?? "").normalize("NFC")
+  for (const m of t.matchAll(PROHIBITION)) {
+    const verb = m[2].toLowerCase()
+    if (verb.length > 1 && !NOT_VERBS.has(verb) && !reportsFailure(t, m)) out.add(verb)
   }
   return [...out]
 }
@@ -433,7 +448,7 @@ export function dropOffTopic(items, latest, checks) {
       if (!name || request.includes(name)) return true
       const p = normPath(path)
       const touched = (file) => !!file && (file === p || file.startsWith(p + "/"))
-      return !!p && (checks || []).some((c) => touched(c.read) || touched(c.wrote) || (!!c.run && mentions(c.run, p)))
+      return !!p && (checks || []).some((c) => touched(c.read) || touched(c.wrote) || (!!c.run && mentions(c.run, p, true)))
     })
   })
 }
@@ -448,16 +463,17 @@ const MAX_TURN_CHECKS = 300
 const WRITE_TOOLS = { Edit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" }
 const RUN_WORDS = /\b(re-?run|run|tests?|execute|build|lint|typecheck|compile)\b|chạy|kiểm thử|biên dịch/u
 const PATH_CHAR = /[\w./~-]/
-let turnChecks = [] // { read: path } | { run: command } | { wrote: path }, normalized, main loop of the current turn only
+let turnChecks = [] // { read: path } | { run: command, stale? } | { wrote: path }, normalized, main loop of the current turn only
 
 const normPath = (p) => existsTarget(p).replace(/\\/g, "/").toLowerCase().replace(/\/+$/, "")
 const normCommand = (c) => String(c).slice(0, 4000).replace(/\\/g, "/").toLowerCase().replace(/(^|[\s"'=(])\/([a-z])\//g, "$1$2:/")
 const isFileName = (p) => /\.[\w-]+$/.test(p.split("/").pop())
 
-// `p` appears in `hay` as a whole path, not as the start of a longer one (a.ts in a.ts.bak).
-function mentions(hay, p) {
+// `p` appears in `hay` as a whole path, not as the start of a longer one (a.ts in a.ts.bak). With `orInside`, a path in
+// the folder `p` counts too.
+function mentions(hay, p, orInside) {
   for (let i = hay.indexOf(p); i >= 0; i = hay.indexOf(p, i + 1)) {
-    if (!PATH_CHAR.test(hay[i - 1] || "") && !PATH_CHAR.test(hay[i + p.length] || "")) return true
+    if (!PATH_CHAR.test(hay[i - 1] || "") && (!PATH_CHAR.test(hay[i + p.length] || "") || (orInside && hay[i + p.length] === "/"))) return true
   }
   return false
 }
@@ -467,8 +483,10 @@ function noteToolCall(e) {
   else if ((e.tool === "Bash" || e.tool === "PowerShell") && typeof e.command === "string") turnChecks.push({ run: normCommand(e.command) })
   else if (WRITE_TOOLS[e.tool] && typeof e[WRITE_TOOLS[e.tool]] === "string") {
     const p = normPath(e[WRITE_TOOLS[e.tool]])
-    turnChecks = turnChecks.filter((c) => c.read !== p && c.wrote !== p && !(c.run && mentions(c.run, p)))
-    turnChecks.push({ wrote: p }) // no check, but the file is part of this turn's work (dropOffTopic)
+    // What was seen of the file is out of date (no check any more), but it and the other files of the command stay part
+    // of this turn's work (dropOffTopic).
+    turnChecks = turnChecks.filter((c) => c.read !== p && c.wrote !== p).map((c) => (c.run && mentions(c.run, p) ? { ...c, stale: true } : c))
+    turnChecks.push({ wrote: p })
   }
   if (turnChecks.length > MAX_TURN_CHECKS) turnChecks.shift()
 }
@@ -533,7 +551,7 @@ function shellEvidence(command) {
 
 export function dropAlreadyChecked(items, checks) {
   if (!checks || !checks.length) return items
-  const evidence = checks.flatMap((c) => c.run ? shellEvidence(c.run) : [c])
+  const evidence = checks.flatMap((c) => c.stale ? [] : c.run ? shellEvidence(c.run) : [c])
   return items.filter((item) => {
     if (item.tag !== "VERIFY") return true
     const paths = extractPaths(item.text).filter((p) => existsTarget(p)).map(normPath)
@@ -624,13 +642,19 @@ export function dropUnknownCommands(items, known) {
 const INCOMPLETE_CONTEXT = "[followup context incomplete: stay silent]"
 const CONSTRAINT_CUE = /\b(?:do\s+not|don['’]?t|never|without|only|must|cannot|can['’]?t|no|not|require[ds]?)\b|không|khong|đừng|dung|cấm|tránh|chỉ/iu
 const SIMPLE_PROHIBITION = /^(?:do\s+not|don['’]?t|never|không|khong|đừng|dung|cấm|tránh)\s+\p{L}+/iu
+// "Không gửi được DM." matches a constraint cue but asks for nothing the filters could miss.
+const onlyReportsFailure = (s) => {
+  const t = s.trim().normalize("NFC")
+  const found = [...t.matchAll(PROHIBITION)]
+  return found.length > 0 && found.every((m) => reportsFailure(t, m))
+}
 export function budgetUserText(text) {
   const t = String(text ?? "").trim()
   if (t.length <= MAX_USER_TEXT) return t
   const constraints = t.split(/(?<=[.!?;])\s+|\n+/u).filter((s) => CONSTRAINT_CUE.test(s))
   const kept = constraints.join("\n")
   const unsafe = t.includes(INCOMPLETE_CONTEXT) || kept.length > 1600
-    || constraints.some((s) => !SIMPLE_PROHIBITION.test(s.trim()) || !forbiddenVerbs(s).length
+    || constraints.some((s) => !SIMPLE_PROHIBITION.test(s.trim()) || !(forbiddenVerbs(s).length || onlyReportsFailure(s))
       || /\b(?:and|or|but|unless|until|except)\b|[,;]|và|hoặc/iu.test(s))
   const middle = (unsafe ? INCOMPLETE_CONTEXT + "\n" : "") + kept.slice(0, 1600)
   return t.slice(0, 1100) + "\n[context omitted]\n" + middle + "\n[context omitted]\n" + t.slice(-1100)
@@ -656,8 +680,9 @@ export function cleanLine(raw) {
   const text = safe.replace(/^(?:[-*•]|\d+[.)])\s*/, "").replace(BOLD, "$1").replace(/^["'`*\s]+|["'`\s]+$/g, "").replace(/(?<![/*])\*+$/, "").trim()
   // File paths do not count towards the length limit (the rules ask for full absolute paths).
   const lengthWithoutPaths = withoutPaths(text).length
-  // [id] between path separators is a route folder (app/[id]/page.tsx), not a placeholder.
-  const withoutRoutes = text.replace(/[\\/]\[{1,2}[.\w-]+\]{1,2}(?=[\\/])/g, "")
+  // [id] as a whole path segment is a route (app/[id]/page.tsx, posts/[id].tsx), not a placeholder.
+  // shortcut: a one-word placeholder inside a path (C:/Users/[username]/a.log) looks the same and is kept.
+  const withoutRoutes = text.replace(/[\\/]\[{1,2}[.\w-]+\]{1,2}(?=[\\/]|\.\w)/g, "")
   if (!text || /^none\b/i.test(text) || lengthWithoutPaths > 160 || text.length > 500 || /\.\.\.|…|\[.*\]/.test(withoutRoutes)) return ""
   // A line ending in a colon introduces something else: it is not sendable as it stands.
   if (/:[*_]*$/.test(text) || AGENT_VOICE.test(text)) return ""

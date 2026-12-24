@@ -10,11 +10,10 @@ All notable changes to this project. Versions before 2.0 were private builds.
   earlier task are still dropped.
 - The check for actions you ruled out no longer misreads Vietnamese text: `dung` inside "nội dung", "dung lượng" or an
   unaccented "su dung", "tránh ảnh hưởng", and a reported failure ("không gửi được", "không đăng nhập được") forbid
-  nothing. An unaccented "dung" still counts as "đừng" at the start of a clause.
-- A verify row naming a Windows path with spaces (`C:/Program Files/...`) is no longer dropped as a missing file.
-- A row naming a route folder in brackets (`app/[id]/page.tsx`) is no longer dropped as a placeholder.
-- `/fu stats` shows how many rows the filters removed and why (counted from this version on), so a menu that ends up
-  empty can be told from a silent model. The debug line lists the same counts as `dropped=`.
+  nothing. An unaccented "dung" elsewhere still counts as "đừng".
+- A verify row naming an existing path with spaces (`C:/Program Files/...`) is no longer dropped as a missing file.
+- A row naming a route folder in brackets (`app/[id]/page.tsx`, `posts/[id].tsx`) is no longer dropped as a placeholder.
+- `/fu stats` shows how many rows the checks on the finished menu removed and why, counted from this version on. The debug line lists the same counts as `dropped=`.
 
 ## 2.1.1 (2026-12-03)
 

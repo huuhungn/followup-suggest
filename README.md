@@ -53,15 +53,16 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
     `[...]`, is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
     "không push") is dropped;
-  - a verify row naming a file path that does not exist is dropped (a path is read up to its first space, so a
-    path with spaces is not checked and its row is kept);
+  - a verify row naming a file path that does not exist is dropped (up to six words after a space are tried as part
+    of the path);
   - a verify row is dropped when the turn that just finished already checked every file it names after its last edit.
     `Read`, `cat`, `type`, `Get-Content`, `head` and `tail` can establish content reads, not execution. A row asking to run
     or test needs a recognized runtime/test runner targeting that file. Simple `&&`, semicolon and newline clauses are
     checked separately; mere path mentions, pipelines, substitutions, redirections and unsupported syntax are not
     execution evidence. Directories, subagents' tool calls and earlier turns do not count;
   - a next or handoff row naming a file is dropped as off-topic when your latest request does not mention that file and
-    Claude did not read, run or change it (or a file in that folder) in the turn that just finished;
+    Claude did not read, run or change it (or a file in that folder) in the turn that just finished. A command counts
+    for the absolute paths it names;
   - a row that repeats at least 80% of the words of one list item of the answer is dropped (rows under 4 words are kept);
   - a `/command` row is kept only if the session has that command.
 - Rows that name a destructive, publishing or production action are **kept and marked with ⚠**, for example
@@ -96,7 +97,8 @@ claude --plugin-dir /path/to/followup-suggest
 Check that it works: ask Claude for a small multi-step change (for example "create a file hello.txt and a test for it"),
 wait for the answer, and a band should appear above the input box. A very short or self-contained answer gets no menu
 by design. `/fu stats` shows how many suggestions were shown and used, and
-how many rows each filter above removed.
+how many rows the checks on the finished menu removed (lines dropped while the model's text is read, such as a
+placeholder or a question, are not counted).
 
 ## Commands
 
