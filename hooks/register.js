@@ -77,6 +77,8 @@ export const STRINGS = {
     langHelp: (now) => "use /fu lang en, /fu lang vi or /fu lang auto. Now: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "shown " + shown + " suggestions, you used " + taken + " (" + pct + "%), silent in " + silent + " turns. By type (used/shown): " + byTag + ". "
       + "/skill rows: described to the model in " + slash.offered + " turns, shown " + slash.shown + ", used " + slash.used + ". " + model + (on ? "On." : "Off."),
+    filtered: (n, parts) => "Rows the filters removed: " + n + " (" + parts + "). ",
+    filters: { tuned: "type you never take", missing: "missing file", checked: "already checked", covered: "already in the answer", forbidden: "action you ruled out", offTopic: "file of another task", unknown: "unknown command", avoided: "dismissed earlier" },
     modelCalls: (parts) => "Model calls: " + parts + ". ",
     modelFork: (n, sec, out, cachePct) => plural(n, "fork", "forks") + " of your session (on average " + sec.toFixed(1) + " s"
       + (out === null ? "" : ", " + out + " output tokens, " + cachePct + "% of the input read from cache") + ")",
@@ -140,6 +142,8 @@ export const STRINGS = {
     langHelp: (now) => "dùng /fu lang en, /fu lang vi hoặc /fu lang auto. Hiện: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "đã hiện " + shown + " gợi ý, bạn dùng " + taken + " (" + pct + "%), im lặng " + silent + " lượt. Theo loại (dùng/hiện): " + byTag + ". "
       + "Lệnh /skill: mô tả cho model " + slash.offered + " lượt, hiện " + slash.shown + " dòng, dùng " + slash.used + ". " + model + (on ? "Đang bật." : "Đang tắt."),
+    filtered: (n, parts) => "Bộ lọc đã bỏ " + n + " dòng (" + parts + "). ",
+    filters: { tuned: "loại bạn không dùng", missing: "file không tồn tại", checked: "đã kiểm tra rồi", covered: "đã có trong câu trả lời", forbidden: "việc bạn đã cấm", offTopic: "file của việc khác", unknown: "lệnh không tồn tại", avoided: "bạn đã bỏ trước đó" },
     modelCalls: (parts) => "Gọi model: " + parts + ". ",
     modelFork: (n, sec, out, cachePct) => n + " lần fork phiên (trung bình " + sec.toFixed(1).replace(".", ",") + " giây"
       + (out === null ? "" : ", " + out + " token đầu ra, " + cachePct + "% đầu vào đọc từ cache") + ")",
@@ -323,6 +327,23 @@ export function existsTarget(p) {
   return msys ? msys[1].toUpperCase() + ":" + msys[2] : s
 }
 
+// PATH_RE stops at a space, so C:/Program Files/app/x.ts is found as C:/Program: before a path counts as missing, the
+// words after it are added back one at a time.
+const MAX_PATH_WORDS = 6
+async function existsWithSpaces($, text, p) {
+  const rest = text.slice(text.indexOf(p) + p.length)
+  const words = /^ [^,;"'`<>|*?:]*/.exec(rest)?.[0].trim().split(" ").slice(0, MAX_PATH_WORDS) || []
+  let candidate = p
+  for (const word of words) {
+    candidate += " " + word
+    // "(see C:/a b/c.json)" closes a bracket the path does not own; "Report (1)" owns it.
+    for (const path of new Set([candidate.replace(/[.!]+$/, ""), candidate.replace(/[.!)]+$/, "")])) {
+      if (await $.fs.exists(existsTarget(path))) return true
+    }
+  }
+  return false
+}
+
 async function dropMissingPaths($, items) {
   const kept = []
   for (const item of items) {
@@ -338,6 +359,9 @@ async function dropMissingPaths($, items) {
         if (!exists && p.startsWith("/")) {
           const anchor = existsTarget(p.split("/").slice(0, 3).join("/"))
           try { if (!(await $.fs.exists(anchor))) exists = true } catch (err) { exists = true }
+        }
+        if (!exists) {
+          try { exists = await existsWithSpaces($, item.text, p) } catch (err) { exists = true }
         }
         if (!exists) { ok = false; break }
       }
@@ -386,12 +410,21 @@ const NOT_VERBS = new Set(["có", "cần", "phải", "thể", "nên", "làm", "�
 const MAX_USER_TEXT = 4000
 let recentUser = []
 
+// Each cue starts a word. "dung" is "đừng" typed without accents, but also half of "nội dung", "dung lượng" and, without
+// accents, "sử dụng", "người dùng", "xây dựng" ...: those pairs are left out.
+const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|sử|su|áp|ap|xây|xay|(?<!(?:mọi|moi)\\s)(?:người|nguoi)|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|(?<!(?:thành|thanh)\\s)(?:công|cong)|thông|thong|lợi|loi)[^\\S\\n]+)dung(?!\\s+(?:lượng|luong|sai|tích|tich)(?!\\p{L}))"
+const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])(không|khong|đừng|" + DUNG + "|cấm|tránh(?!\\s+ảnh\\s+hưởng)|do\\s+not|don['’]?t|never|without)\\s+(?:được\\s+|cần\\s+|nên\\s+|hề\\s+)?(\\p{L}+)", "giu")
+// What follows "không <verb>" when it reports a failure and forbids nothing: "không gửi được", "không đăng nhập được."
+// The same line only: the next prompt often starts with "Được rồi". "không xóa file được tạo hôm qua" is a passive: a ban.
+const FAILED = /^[^\S\n]+(?:được(?!\p{L})|(?!(?:nếu|khi|mà)\s)\p{L}+[^\S\n]+được(?:[^\S\n]+(?:nữa|vào|vì|do|ạ|à))?[^\S\n]*(?:[.,;:!?\n)]|$))/iu
+const reportsFailure = (text, m) => /^kh[ôo]ng$/i.test(m[1]) && FAILED.test(text.slice(m.index + m[0].length))
+
 export function forbiddenVerbs(text) {
   const out = new Set()
-  const re = /(?:không|khong|đừng|dung|cấm|tránh|do\s+not|don['’]?t|never|without)\s+(?:được\s+|cần\s+|nên\s+|hề\s+)?(\p{L}+)/giu
-  for (const m of String(text ?? "").matchAll(re)) {
-    const verb = m[1].toLowerCase().normalize("NFC")
-    if (verb.length > 1 && !NOT_VERBS.has(verb)) out.add(verb)
+  const t = String(text ?? "").normalize("NFC")
+  for (const m of t.matchAll(PROHIBITION)) {
+    const verb = m[2].toLowerCase()
+    if (verb.length > 1 && !NOT_VERBS.has(verb) && !reportsFailure(t, m)) out.add(verb)
   }
   return [...out]
 }
@@ -405,15 +438,24 @@ export function dropForbidden(items, verbs) {
 }
 
 // A NEXT/HANDOFF suggestion that works on an absolute path whose file name the latest request never mentions is a
-// leftover from an earlier turn (seen in a real session: the menu offered fixes for the previous task's files).
+// leftover from an earlier turn (seen in a real session: the menu offered fixes for the previous task's files), unless
+// the agent read, ran or changed that file in this turn: "why does login fail?" rarely names the file to fix.
 // VERIFY rows are exempt: reading back something that exists is always on topic.
-export function dropOffTopic(items, latest) {
+export function dropOffTopic(items, latest, checks) {
   const request = String(latest ?? "").toLowerCase()
   if (!request) return items
+  const files = (checks || []).map((c) => c.read || c.wrote).filter(Boolean)
   return items.filter((item) => {
     if (item.tag !== "NEXT" && item.tag !== "HANDOFF") return true
-    const names = extractPaths(item.text).map((p) => p.split(/[\\/]/).pop().toLowerCase()).filter(Boolean)
-    return names.every((n) => request.includes(n))
+    const row = normCommand(item.text) // a path with spaces is found whole only by looking for the file itself
+    if (files.some((file) => file.includes(" ") && mentions(row, file))) return true
+    return extractPaths(item.text).every((path) => {
+      const name = path.split(/[\\/]/).pop().toLowerCase()
+      if (!name || request.includes(name)) return true
+      const p = normPath(path)
+      const touched = (file) => !!file && (file === p || file.startsWith(p + "/"))
+      return !!p && (checks || []).some((c) => touched(c.read) || touched(c.wrote) || (!!c.run && mentions(c.run, p, true)))
+    })
   })
 }
 
@@ -427,16 +469,17 @@ const MAX_TURN_CHECKS = 300
 const WRITE_TOOLS = { Edit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" }
 const RUN_WORDS = /\b(re-?run|run|tests?|execute|build|lint|typecheck|compile)\b|chạy|kiểm thử|biên dịch/u
 const PATH_CHAR = /[\w./~-]/
-let turnChecks = [] // { read: path } | { run: command }, normalized, main loop of the current turn only
+let turnChecks = [] // { read: path } | { run: command, stale? } | { wrote: path }, normalized, main loop of the current turn only
 
 const normPath = (p) => existsTarget(p).replace(/\\/g, "/").toLowerCase().replace(/\/+$/, "")
 const normCommand = (c) => String(c).slice(0, 4000).replace(/\\/g, "/").toLowerCase().replace(/(^|[\s"'=(])\/([a-z])\//g, "$1$2:/")
 const isFileName = (p) => /\.[\w-]+$/.test(p.split("/").pop())
 
-// `p` appears in `hay` as a whole path, not as the start of a longer one (a.ts in a.ts.bak).
-function mentions(hay, p) {
+// `p` appears in `hay` as a whole path, not as the start of a longer one (a.ts in a.ts.bak). With `orInside`, a path in
+// the folder `p` counts too.
+function mentions(hay, p, orInside) {
   for (let i = hay.indexOf(p); i >= 0; i = hay.indexOf(p, i + 1)) {
-    if (!PATH_CHAR.test(hay[i - 1] || "") && !PATH_CHAR.test(hay[i + p.length] || "")) return true
+    if (!PATH_CHAR.test(hay[i - 1] || "") && (!PATH_CHAR.test(hay[i + p.length] || "") || (orInside && hay[i + p.length] === "/"))) return true
   }
   return false
 }
@@ -446,7 +489,10 @@ function noteToolCall(e) {
   else if ((e.tool === "Bash" || e.tool === "PowerShell") && typeof e.command === "string") turnChecks.push({ run: normCommand(e.command) })
   else if (WRITE_TOOLS[e.tool] && typeof e[WRITE_TOOLS[e.tool]] === "string") {
     const p = normPath(e[WRITE_TOOLS[e.tool]])
-    turnChecks = turnChecks.filter((c) => c.read !== p && !(c.run && mentions(c.run, p)))
+    // What was seen of the file is out of date (no check any more), but it and the other files of the command stay part
+    // of this turn's work (dropOffTopic).
+    turnChecks = turnChecks.filter((c) => c.read !== p && c.wrote !== p).map((c) => (c.run && mentions(c.run, p) ? { ...c, stale: true } : c))
+    turnChecks.push({ wrote: p })
   }
   if (turnChecks.length > MAX_TURN_CHECKS) turnChecks.shift()
 }
@@ -511,7 +557,7 @@ function shellEvidence(command) {
 
 export function dropAlreadyChecked(items, checks) {
   if (!checks || !checks.length) return items
-  const evidence = checks.flatMap((c) => c.run ? shellEvidence(c.run) : [c])
+  const evidence = checks.flatMap((c) => c.stale ? [] : c.run ? shellEvidence(c.run) : [c])
   return items.filter((item) => {
     if (item.tag !== "VERIFY") return true
     const paths = extractPaths(item.text).filter((p) => existsTarget(p)).map(normPath)
@@ -601,14 +647,21 @@ export function dropUnknownCommands(items, known) {
 // representable by the local verb guard, or those clauses overflow, persist a fail-closed marker as well.
 const INCOMPLETE_CONTEXT = "[followup context incomplete: stay silent]"
 const CONSTRAINT_CUE = /\b(?:do\s+not|don['’]?t|never|without|only|must|cannot|can['’]?t|no|not|require[ds]?)\b|không|khong|đừng|dung|cấm|tránh|chỉ/iu
+const NOT_A_CUE = /(?<![\p{L}\p{M}])(?:nội\s+dung|dung\s+lượng|tránh\s+ảnh\s+hưởng)(?!\p{L})/giu
 const SIMPLE_PROHIBITION = /^(?:do\s+not|don['’]?t|never|không|khong|đừng|dung|cấm|tránh)\s+\p{L}+/iu
+// "Không gửi được DM." matches a constraint cue but asks for nothing the filters could miss.
+const onlyReportsFailure = (s) => {
+  const t = s.trim().normalize("NFC")
+  const found = [...t.matchAll(PROHIBITION)]
+  return found.length > 0 && found.every((m) => reportsFailure(t, m))
+}
 export function budgetUserText(text) {
   const t = String(text ?? "").trim()
   if (t.length <= MAX_USER_TEXT) return t
-  const constraints = t.split(/(?<=[.!?;])\s+|\n+/u).filter((s) => CONSTRAINT_CUE.test(s))
+  const constraints = t.split(/(?<=[.!?;])\s+|\n+/u).filter((s) => CONSTRAINT_CUE.test(s.replace(NOT_A_CUE, "")))
   const kept = constraints.join("\n")
   const unsafe = t.includes(INCOMPLETE_CONTEXT) || kept.length > 1600
-    || constraints.some((s) => !SIMPLE_PROHIBITION.test(s.trim()) || !forbiddenVerbs(s).length
+    || constraints.some((s) => !SIMPLE_PROHIBITION.test(s.trim()) || !(forbiddenVerbs(s).length || onlyReportsFailure(s))
       || /\b(?:and|or|but|unless|until|except)\b|[,;]|và|hoặc/iu.test(s))
   const middle = (unsafe ? INCOMPLETE_CONTEXT + "\n" : "") + kept.slice(0, 1600)
   return t.slice(0, 1100) + "\n[context omitted]\n" + middle + "\n[context omitted]\n" + t.slice(-1100)
@@ -634,7 +687,10 @@ export function cleanLine(raw) {
   const text = safe.replace(/^(?:[-*•]|\d+[.)])\s*/, "").replace(BOLD, "$1").replace(/^["'`*\s]+|["'`\s]+$/g, "").replace(/(?<![/*])\*+$/, "").trim()
   // File paths do not count towards the length limit (the rules ask for full absolute paths).
   const lengthWithoutPaths = withoutPaths(text).length
-  if (!text || /^none\b/i.test(text) || lengthWithoutPaths > 160 || text.length > 500 || /\.\.\.|…|\[.*\]/.test(text)) return ""
+  // [id] as a whole path segment is a route (app/[id]/page.tsx, posts/[id].tsx), not a placeholder.
+  // shortcut: a one-word placeholder inside a path (C:/Users/[username]/a.log) looks the same and is kept.
+  const withoutRoutes = text.replace(/[\\/]\[{1,2}[.\w-]+\]{1,2}(?=[\\/]|\.\w)/g, "")
+  if (!text || /^none\b/i.test(text) || lengthWithoutPaths > 160 || text.length > 500 || /\.\.\.|…|\[.*\]/.test(withoutRoutes)) return ""
   // A line ending in a colon introduces something else: it is not sendable as it stands.
   if (/:[*_]*$/.test(text) || AGENT_VOICE.test(text)) return ""
   return text
@@ -962,7 +1018,9 @@ async function statsLine($) {
   const parts = []
   if (forks) parts.push(T.modelFork(forks, (Number(m.forkMs) || 0) / forks / 1000, reported ? Math.round((Number(m.forkOut) || 0) / reported) : null, Number(m.forkIn) ? Math.round(100 * (Number(m.forkCached) || 0) / Number(m.forkIn)) : 0))
   if (haiku) parts.push(T.modelHaiku(haiku))
-  const model = (parts.length ? T.modelCalls(parts.join(", ")) : "") + (await loadManual($) ? T.manualNote : "")
+  const removed = Object.keys(T.filters).map((f) => [T.filters[f], Number((s.dropped || {})[f]) || 0]).filter(([, n]) => n)
+  const filtered = removed.length ? T.filtered(sumValues(s.dropped), removed.map(([name, n]) => name + " " + n).join(", ")) : ""
+  const model = filtered + (parts.length ? T.modelCalls(parts.join(", ")) : "") + (await loadManual($) ? T.manualNote : "")
   return T.stats(shown, taken, shown ? Math.round(100 * taken / shown) : 0, silent, byTag, slash, model, enabled)
 }
 
@@ -1210,17 +1268,21 @@ async function makeMenu($, answer, mine, debug) {
 
     // Enforce the adjustments locally too (the model may ignore a hint), then ground the verify rows in real paths.
     const parsed = parsePrompts(text)
-    let items = parsed.filter((it) => !tuning.hideTags.includes(it.tag))
-    const afterTune = items.length
-    items = await dropMissingPaths($, items)
+    let items = parsed
+    const dropped = [] // how many rows each filter removed, for /fu stats
+    const keep = (filter, kept) => {
+      if (kept.length < items.length) dropped.push(["dropped", filter, items.length - kept.length])
+      items = kept
+    }
+    keep("tuned", items.filter((it) => !tuning.hideTags.includes(it.tag)))
+    keep("missing", await dropMissingPaths($, items))
     if (epoch !== mine) return null // grounding is asynchronous too; forget/new prompts still invalidate it
-    const afterPaths = items.length
-    items = dropAlreadyChecked(items, turnChecks)
-    items = dropCoveredByAnswer(items, answer)
-    items = dropForbidden(items, forbiddenVerbs(recentUser.join("\n")))
-    items = dropOffTopic(items, latest)
-    items = dropUnknownCommands(items, known)
-    items = dropAvoided(items, avoid)
+    keep("checked", dropAlreadyChecked(items, turnChecks))
+    keep("covered", dropCoveredByAnswer(items, answer))
+    keep("forbidden", dropForbidden(items, forbiddenVerbs(recentUser.join("\n"))))
+    keep("offTopic", dropOffTopic(items, latest, turnChecks))
+    keep("unknown", dropUnknownCommands(items, known))
+    keep("avoided", dropAvoided(items, avoid))
     // A row already in the box (added from the menu this one replaces, before /fu now) shows as added, not as new.
     const draft = await draftText($)
     if (epoch !== mine) return null
@@ -1237,14 +1299,14 @@ async function makeMenu($, answer, mine, debug) {
     if (skills) counts.push(["slash", "offered"]) // turns in which at least one skill was described to the model
     const spent = cost
     cost = []
-    await bump($, [...counts, ...spent])
+    await bump($, [...counts, ...dropped, ...spent])
     if (epoch !== mine) return null
     await persist($)
     await redraw($)
     // A collapsed band hides the menu: say it is there. The state is the one the last render reported.
     if (last.length && bandCollapsed) { try { await $.ui.toast(L().toastCollapsed(last.length)) } catch (err) { /* only a courtesy */ } }
     // Debug aid: with FOLLOWUP_SUGGEST_DEBUG=1 the raw menu is also printed under the answer (useful in claude -p).
-    if (debug === "1") return { text: "[debug] via " + source + " raw=" + JSON.stringify(String(text).slice(0, 700)) + " parsed=" + parsed.length + " tune=" + afterTune + " paths=" + afterPaths + " skills=" + (skills ? skills.split("\n").length : 0) + " final=" + last.length + " call_ms=" + callMs + " usage=" + JSON.stringify(usage ?? null) }
+    if (debug === "1") return { text: "[debug] via " + source + " raw=" + JSON.stringify(String(text).slice(0, 700)) + " parsed=" + parsed.length + " dropped=" + (dropped.map(([, filter, n]) => filter + ":" + n).join(",") || "none") + " skills=" + (skills ? skills.split("\n").length : 0) + " final=" + last.length + " call_ms=" + callMs + " usage=" + JSON.stringify(usage ?? null) }
     return null
   } finally {
     // A call that ran but whose menu was dropped (stale, failed) still cost something: count it on its own.

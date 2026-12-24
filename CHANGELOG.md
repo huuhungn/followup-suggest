@@ -2,6 +2,19 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.1.2 (2026-12-24)
+
+- A next or handoff row about a file Claude read, ran or changed in the turn that just finished is no longer dropped as
+  off-topic because the request did not name that file ("why does login fail?" rarely names the file to fix). In one real
+  store 30% of the verify rows named a file, but only 4% of the next rows that survived did. Rows about files of an
+  earlier task are still dropped.
+- The check for actions you ruled out no longer misreads Vietnamese text: `dung` inside "nội dung", "dung lượng" or an
+  unaccented "su dung", "tránh ảnh hưởng", and a reported failure ("không gửi được", "không đăng nhập được") forbid
+  nothing. An unaccented "dung" elsewhere still counts as "đừng".
+- A verify row naming an existing path with spaces (`C:/Program Files/...`) is no longer dropped as a missing file.
+- A row naming a route folder in brackets (`app/[id]/page.tsx`, `posts/[id].tsx`) is no longer dropped as a placeholder.
+- `/fu stats` shows how many rows the checks on the finished menu removed and why, counted from this version on. The debug line lists the same counts as `dropped=`.
+
 ## 2.1.1 (2026-12-03)
 
 - Every row of a menu can now be sent together. Many users press Insert all and send every row in one message
