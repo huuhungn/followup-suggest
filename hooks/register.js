@@ -77,6 +77,8 @@ export const STRINGS = {
     langHelp: (now) => "use /fu lang en, /fu lang vi or /fu lang auto. Now: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "shown " + shown + " suggestions, you used " + taken + " (" + pct + "%), silent in " + silent + " turns. By type (used/shown): " + byTag + ". "
       + "/skill rows: described to the model in " + slash.offered + " turns, shown " + slash.shown + ", used " + slash.used + ". " + model + (on ? "On." : "Off."),
+    filtered: (n, parts) => "Rows the filters removed: " + n + " (" + parts + "). ",
+    filters: { tuned: "type you never take", missing: "missing file", checked: "already checked", covered: "already in the answer", forbidden: "action you ruled out", offTopic: "file of another task", unknown: "unknown command", avoided: "dismissed earlier" },
     modelCalls: (parts) => "Model calls: " + parts + ". ",
     modelFork: (n, sec, out, cachePct) => plural(n, "fork", "forks") + " of your session (on average " + sec.toFixed(1) + " s"
       + (out === null ? "" : ", " + out + " output tokens, " + cachePct + "% of the input read from cache") + ")",
@@ -140,6 +142,8 @@ export const STRINGS = {
     langHelp: (now) => "dùng /fu lang en, /fu lang vi hoặc /fu lang auto. Hiện: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "đã hiện " + shown + " gợi ý, bạn dùng " + taken + " (" + pct + "%), im lặng " + silent + " lượt. Theo loại (dùng/hiện): " + byTag + ". "
       + "Lệnh /skill: mô tả cho model " + slash.offered + " lượt, hiện " + slash.shown + " dòng, dùng " + slash.used + ". " + model + (on ? "Đang bật." : "Đang tắt."),
+    filtered: (n, parts) => "Bộ lọc đã bỏ " + n + " dòng (" + parts + "). ",
+    filters: { tuned: "loại bạn không dùng", missing: "file không tồn tại", checked: "đã kiểm tra rồi", covered: "đã có trong câu trả lời", forbidden: "việc bạn đã cấm", offTopic: "file của việc khác", unknown: "lệnh không tồn tại", avoided: "bạn đã bỏ trước đó" },
     modelCalls: (parts) => "Gọi model: " + parts + ". ",
     modelFork: (n, sec, out, cachePct) => n + " lần fork phiên (trung bình " + sec.toFixed(1).replace(".", ",") + " giây"
       + (out === null ? "" : ", " + out + " token đầu ra, " + cachePct + "% đầu vào đọc từ cache") + ")",
@@ -323,6 +327,13 @@ export function existsTarget(p) {
   return msys ? msys[1].toUpperCase() + ":" + msys[2] : s
 }
 
+// PATH_RE stops at a space, so C:/Program Files/app/x.ts is found as C:/Program: when the text goes on to a further
+// separator, a missing match without a file extension is only the front of a path and proves nothing.
+function cutAtSpace(text, p) {
+  const rest = String(text).slice(String(text).indexOf(p) + p.length)
+  return !/\.\w+$/.test(p) && /^ [^,;:"'()<>|*?]*[\\/]/.test(rest)
+}
+
 async function dropMissingPaths($, items) {
   const kept = []
   for (const item of items) {
@@ -339,7 +350,7 @@ async function dropMissingPaths($, items) {
           const anchor = existsTarget(p.split("/").slice(0, 3).join("/"))
           try { if (!(await $.fs.exists(anchor))) exists = true } catch (err) { exists = true }
         }
-        if (!exists) { ok = false; break }
+        if (!exists && !cutAtSpace(item.text, p)) { ok = false; break }
       }
     }
     if (ok) kept.push(item)
@@ -386,11 +397,15 @@ const NOT_VERBS = new Set(["có", "cần", "phải", "thể", "nên", "làm", "�
 const MAX_USER_TEXT = 4000
 let recentUser = []
 
+// Each cue starts a word. "dung" is "đừng" typed without accents, but also "nội dung", "sử dụng" or "dung lượng": it counts
+// only at the start of a clause. "không gửi được", "không đăng nhập được" report a failure and forbid nothing
+// ("không xóa file được tạo hôm qua" is a passive and still forbids).
+const PROHIBITION = /(?<![\p{L}\p{M}])(?:không|khong|đừng|(?<=(?:^|[.,;:!?\n(])\s*)dung(?!\s+lượng)|cấm|tránh(?!\s+ảnh\s+hưởng)|do\s+not|don['’]?t|never|without)\s+(?:được\s+|cần\s+|nên\s+|hề\s+)?(\p{L}+)(?!\p{L})(?!\s+được(?!\p{L})|\s+(?!nếu|khi|mà)\p{L}+\s+được(?:\s+(?:nữa|vào|vì|do|ạ|à))?\s*(?:[.,;:!?\n)]|$))/giu
+
 export function forbiddenVerbs(text) {
   const out = new Set()
-  const re = /(?:không|khong|đừng|dung|cấm|tránh|do\s+not|don['’]?t|never|without)\s+(?:được\s+|cần\s+|nên\s+|hề\s+)?(\p{L}+)/giu
-  for (const m of String(text ?? "").matchAll(re)) {
-    const verb = m[1].toLowerCase().normalize("NFC")
+  for (const m of String(text ?? "").normalize("NFC").matchAll(PROHIBITION)) {
+    const verb = m[1].toLowerCase()
     if (verb.length > 1 && !NOT_VERBS.has(verb)) out.add(verb)
   }
   return [...out]
@@ -405,15 +420,21 @@ export function dropForbidden(items, verbs) {
 }
 
 // A NEXT/HANDOFF suggestion that works on an absolute path whose file name the latest request never mentions is a
-// leftover from an earlier turn (seen in a real session: the menu offered fixes for the previous task's files).
+// leftover from an earlier turn (seen in a real session: the menu offered fixes for the previous task's files), unless
+// the agent read, ran or changed that file in this turn: "why does login fail?" rarely names the file to fix.
 // VERIFY rows are exempt: reading back something that exists is always on topic.
-export function dropOffTopic(items, latest) {
+export function dropOffTopic(items, latest, checks) {
   const request = String(latest ?? "").toLowerCase()
   if (!request) return items
   return items.filter((item) => {
     if (item.tag !== "NEXT" && item.tag !== "HANDOFF") return true
-    const names = extractPaths(item.text).map((p) => p.split(/[\\/]/).pop().toLowerCase()).filter(Boolean)
-    return names.every((n) => request.includes(n))
+    return extractPaths(item.text).every((path) => {
+      const name = path.split(/[\\/]/).pop().toLowerCase()
+      if (!name || request.includes(name)) return true
+      const p = normPath(path)
+      const touched = (file) => !!file && (file === p || file.startsWith(p + "/"))
+      return !!p && (checks || []).some((c) => touched(c.read) || touched(c.wrote) || (!!c.run && mentions(c.run, p)))
+    })
   })
 }
 
@@ -427,7 +448,7 @@ const MAX_TURN_CHECKS = 300
 const WRITE_TOOLS = { Edit: "file_path", Write: "file_path", NotebookEdit: "notebook_path" }
 const RUN_WORDS = /\b(re-?run|run|tests?|execute|build|lint|typecheck|compile)\b|chạy|kiểm thử|biên dịch/u
 const PATH_CHAR = /[\w./~-]/
-let turnChecks = [] // { read: path } | { run: command }, normalized, main loop of the current turn only
+let turnChecks = [] // { read: path } | { run: command } | { wrote: path }, normalized, main loop of the current turn only
 
 const normPath = (p) => existsTarget(p).replace(/\\/g, "/").toLowerCase().replace(/\/+$/, "")
 const normCommand = (c) => String(c).slice(0, 4000).replace(/\\/g, "/").toLowerCase().replace(/(^|[\s"'=(])\/([a-z])\//g, "$1$2:/")
@@ -446,7 +467,8 @@ function noteToolCall(e) {
   else if ((e.tool === "Bash" || e.tool === "PowerShell") && typeof e.command === "string") turnChecks.push({ run: normCommand(e.command) })
   else if (WRITE_TOOLS[e.tool] && typeof e[WRITE_TOOLS[e.tool]] === "string") {
     const p = normPath(e[WRITE_TOOLS[e.tool]])
-    turnChecks = turnChecks.filter((c) => c.read !== p && !(c.run && mentions(c.run, p)))
+    turnChecks = turnChecks.filter((c) => c.read !== p && c.wrote !== p && !(c.run && mentions(c.run, p)))
+    turnChecks.push({ wrote: p }) // no check, but the file is part of this turn's work (dropOffTopic)
   }
   if (turnChecks.length > MAX_TURN_CHECKS) turnChecks.shift()
 }
@@ -634,7 +656,9 @@ export function cleanLine(raw) {
   const text = safe.replace(/^(?:[-*•]|\d+[.)])\s*/, "").replace(BOLD, "$1").replace(/^["'`*\s]+|["'`\s]+$/g, "").replace(/(?<![/*])\*+$/, "").trim()
   // File paths do not count towards the length limit (the rules ask for full absolute paths).
   const lengthWithoutPaths = withoutPaths(text).length
-  if (!text || /^none\b/i.test(text) || lengthWithoutPaths > 160 || text.length > 500 || /\.\.\.|…|\[.*\]/.test(text)) return ""
+  // [id] between path separators is a route folder (app/[id]/page.tsx), not a placeholder.
+  const withoutRoutes = text.replace(/[\\/]\[{1,2}[.\w-]+\]{1,2}(?=[\\/])/g, "")
+  if (!text || /^none\b/i.test(text) || lengthWithoutPaths > 160 || text.length > 500 || /\.\.\.|…|\[.*\]/.test(withoutRoutes)) return ""
   // A line ending in a colon introduces something else: it is not sendable as it stands.
   if (/:[*_]*$/.test(text) || AGENT_VOICE.test(text)) return ""
   return text
@@ -962,7 +986,9 @@ async function statsLine($) {
   const parts = []
   if (forks) parts.push(T.modelFork(forks, (Number(m.forkMs) || 0) / forks / 1000, reported ? Math.round((Number(m.forkOut) || 0) / reported) : null, Number(m.forkIn) ? Math.round(100 * (Number(m.forkCached) || 0) / Number(m.forkIn)) : 0))
   if (haiku) parts.push(T.modelHaiku(haiku))
-  const model = (parts.length ? T.modelCalls(parts.join(", ")) : "") + (await loadManual($) ? T.manualNote : "")
+  const removed = Object.keys(T.filters).map((f) => [T.filters[f], Number((s.dropped || {})[f]) || 0]).filter(([, n]) => n)
+  const filtered = removed.length ? T.filtered(sumValues(s.dropped), removed.map(([name, n]) => name + " " + n).join(", ")) : ""
+  const model = filtered + (parts.length ? T.modelCalls(parts.join(", ")) : "") + (await loadManual($) ? T.manualNote : "")
   return T.stats(shown, taken, shown ? Math.round(100 * taken / shown) : 0, silent, byTag, slash, model, enabled)
 }
 
@@ -1210,17 +1236,21 @@ async function makeMenu($, answer, mine, debug) {
 
     // Enforce the adjustments locally too (the model may ignore a hint), then ground the verify rows in real paths.
     const parsed = parsePrompts(text)
-    let items = parsed.filter((it) => !tuning.hideTags.includes(it.tag))
-    const afterTune = items.length
-    items = await dropMissingPaths($, items)
+    let items = parsed
+    const dropped = [] // how many rows each filter removed, for /fu stats
+    const keep = (filter, kept) => {
+      if (kept.length < items.length) dropped.push(["dropped", filter, items.length - kept.length])
+      items = kept
+    }
+    keep("tuned", items.filter((it) => !tuning.hideTags.includes(it.tag)))
+    keep("missing", await dropMissingPaths($, items))
     if (epoch !== mine) return null // grounding is asynchronous too; forget/new prompts still invalidate it
-    const afterPaths = items.length
-    items = dropAlreadyChecked(items, turnChecks)
-    items = dropCoveredByAnswer(items, answer)
-    items = dropForbidden(items, forbiddenVerbs(recentUser.join("\n")))
-    items = dropOffTopic(items, latest)
-    items = dropUnknownCommands(items, known)
-    items = dropAvoided(items, avoid)
+    keep("checked", dropAlreadyChecked(items, turnChecks))
+    keep("covered", dropCoveredByAnswer(items, answer))
+    keep("forbidden", dropForbidden(items, forbiddenVerbs(recentUser.join("\n"))))
+    keep("offTopic", dropOffTopic(items, latest, turnChecks))
+    keep("unknown", dropUnknownCommands(items, known))
+    keep("avoided", dropAvoided(items, avoid))
     // A row already in the box (added from the menu this one replaces, before /fu now) shows as added, not as new.
     const draft = await draftText($)
     if (epoch !== mine) return null
@@ -1237,14 +1267,14 @@ async function makeMenu($, answer, mine, debug) {
     if (skills) counts.push(["slash", "offered"]) // turns in which at least one skill was described to the model
     const spent = cost
     cost = []
-    await bump($, [...counts, ...spent])
+    await bump($, [...counts, ...dropped, ...spent])
     if (epoch !== mine) return null
     await persist($)
     await redraw($)
     // A collapsed band hides the menu: say it is there. The state is the one the last render reported.
     if (last.length && bandCollapsed) { try { await $.ui.toast(L().toastCollapsed(last.length)) } catch (err) { /* only a courtesy */ } }
     // Debug aid: with FOLLOWUP_SUGGEST_DEBUG=1 the raw menu is also printed under the answer (useful in claude -p).
-    if (debug === "1") return { text: "[debug] via " + source + " raw=" + JSON.stringify(String(text).slice(0, 700)) + " parsed=" + parsed.length + " tune=" + afterTune + " paths=" + afterPaths + " skills=" + (skills ? skills.split("\n").length : 0) + " final=" + last.length + " call_ms=" + callMs + " usage=" + JSON.stringify(usage ?? null) }
+    if (debug === "1") return { text: "[debug] via " + source + " raw=" + JSON.stringify(String(text).slice(0, 700)) + " parsed=" + parsed.length + " dropped=" + (dropped.map(([, filter, n]) => filter + ":" + n).join(",") || "none") + " skills=" + (skills ? skills.split("\n").length : 0) + " final=" + last.length + " call_ms=" + callMs + " usage=" + JSON.stringify(usage ?? null) }
     return null
   } finally {
     // A call that ran but whose menu was dropped (stale, failed) still cost something: count it on its own.

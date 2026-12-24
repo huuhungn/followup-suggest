@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.1.1.
+Version 2.1.2.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -53,14 +53,15 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
     `[...]`, is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
     "không push") is dropped;
-  - a verify row naming a file path that does not exist is dropped (a path stops at the first space, so paths with
-    spaces are not checked reliably);
+  - a verify row naming a file path that does not exist is dropped (a path is read up to its first space, so a
+    path with spaces is not checked and its row is kept);
   - a verify row is dropped when the turn that just finished already checked every file it names after its last edit.
     `Read`, `cat`, `type`, `Get-Content`, `head` and `tail` can establish content reads, not execution. A row asking to run
     or test needs a recognized runtime/test runner targeting that file. Simple `&&`, semicolon and newline clauses are
     checked separately; mere path mentions, pipelines, substitutions, redirections and unsupported syntax are not
     execution evidence. Directories, subagents' tool calls and earlier turns do not count;
-  - a next or handoff row naming a file that your latest request does not mention is dropped as off-topic;
+  - a next or handoff row naming a file is dropped as off-topic when your latest request does not mention that file and
+    Claude did not read, run or change it (or a file in that folder) in the turn that just finished;
   - a row that repeats at least 80% of the words of one list item of the answer is dropped (rows under 4 words are kept);
   - a `/command` row is kept only if the session has that command.
 - Rows that name a destructive, publishing or production action are **kept and marked with ⚠**, for example
@@ -94,7 +95,8 @@ claude --plugin-dir /path/to/followup-suggest
 
 Check that it works: ask Claude for a small multi-step change (for example "create a file hello.txt and a test for it"),
 wait for the answer, and a band should appear above the input box. A very short or self-contained answer gets no menu
-by design. `/fu stats` shows how many suggestions were shown and used.
+by design. `/fu stats` shows how many suggestions were shown and used, and
+how many rows each filter above removed.
 
 ## Commands
 
@@ -183,9 +185,9 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
 - No band after an answer: the answer may have been short or self-contained (silence is intended). `/fu stats` ends
   with On. or Off.; `/fu on` switches the mod back on.
 - See the raw menu: run `FOLLOWUP_SUGGEST_DEBUG=1 claude -p "..." --output-format stream-json --verbose`. The mod adds a
-  `[debug]` line with the first 700 characters of the model output and row counts after each stage: `parsed` (after the
-  cleaning, length and danger checks), `tune` (after hidden tags), `paths` (after the missing-path check) and `final`
-  (after the already-checked, repeat, forbidden-action, off-topic and command checks and the row limit). `skills` is the number of
+  `[debug]` line with the first 700 characters of the model output and row counts: `parsed` (after the cleaning and length
+  checks), `dropped` (rows each filter removed: `tuned`, `missing`, `checked`, `covered`, `forbidden`, `offTopic`,
+  `unknown`, `avoided`; or `none`) and `final` (after all of them and the row limit). `skills` is the number of
   commands described to the model. Turns that end before the model call (short answer, mod off, an error or refused
   turn, a background subagent still working) print no line; a turn skipped because a typed prompt is waiting prints
   `[debug] skipped=queued`.

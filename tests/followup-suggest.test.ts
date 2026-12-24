@@ -2486,3 +2486,56 @@ test('stored settings of the wrong type are ignored', async ($, on) => {
   expect(seen.forkPrompt).not.toContain('standing preference')
   expect(await band($)).toContain('[kiểm chứng]')
 })
+
+test('forbiddenVerbs reads neither ordinary words with "dung" or "tránh" nor a reported failure as a ban', () => {
+  for (const t of ['Cập nhật nội dung store và quảng cáo', 'Kiểm tra dung lượng ổ C', 'noi dung email gui khach', 'su dung python cho script',
+    'fix lỗi để tránh ảnh hưởng dây chuyền', 'App không gửi được DM cho khách', 'tôi không đăng nhập được nữa', 'không mở file được, xem giúp']) {
+    expect(forbiddenVerbs(t)).toEqual([])
+  }
+  expect(forbiddenVerbs('Chi tao file, dung chay no')).toEqual(['chay'])
+  expect(forbiddenVerbs('dung push')).toEqual(['push'])
+  expect(forbiddenVerbs('không xóa file được tạo hôm qua')).toEqual(['xóa'])
+  expect(forbiddenVerbs('không push khi được hỏi')).toEqual(['push'])
+  expect(forbiddenVerbs('không được chạy lại')).toEqual(['chạy'])
+})
+
+test('a next step on a file the agent worked on in this turn is offered although the request does not name it', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: Sửa kiểm tra hạn token trong C:/app/src/auth.ts\nNEXT: Thêm test cho C:/app/src/login.ts\nNEXT: Dọn C:/old/notes_cli.py\nHANDOFF: Tóm tắt thay đổi trong C:/app/src', null, seen)
+  await start($)
+  await $.prompt.submit({ text: 'Vì sao đăng nhập bị lỗi?' })
+  await $.turn.start({ turnId: 't1' })
+  await $.tool.call({ tool: 'Read', file_path: 'C:\\app\\src\\auth.ts' })
+  await $.tool.call({ tool: 'Read', file_path: 'C:/app/src/login.ts' })
+  await $.tool.call({ tool: 'Edit', file_path: 'C:/app/src/login.ts', old_string: 'a', new_string: 'b' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const b = await band($)
+  expect(b).toContain('auth.ts')
+  expect(b).toContain('login.ts')
+  expect(b).toContain('Tóm tắt thay đổi')
+  expect(b).not.toContain('notes_cli.py')
+  expect((seen.store.stats as any).dropped).toEqual({ offTopic: 1 })
+  const r: any = await $.command.run({ command: 'fu', args: 'stats' })
+  expect(r.text).toContain('Bộ lọc đã bỏ 1 dòng (file của việc khác 1).')
+})
+
+test('an edit does not count as a check of the file it changed', () => {
+  const row = [{ tag: 'VERIFY', text: 'Đọc lại C:/app/a.ts' }]
+  expect(dropAlreadyChecked(row, [{ wrote: 'c:/app/a.ts' }])).toEqual(row)
+})
+
+test('a verify row whose Windows path has spaces is kept; a missing complete path is still dropped', async ($, on) => {
+  const seen = fresh()
+  seen.missing = ['C:/Program', 'C:/gone/a.ts', 'C:/gone/dir']
+  stubs(on, 'VERIFY: Đọc C:/Program Files/App/config.json và xác nhận cổng\nVERIFY: Đọc C:/gone/a.ts rồi so với src/b.ts\nVERIFY: Liệt kê C:/gone/dir, rồi xem src/c.ts', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const b = await band($)
+  expect(b).toContain('Program Files')
+  expect(b).not.toContain('gone')
+})
+
+test('route folders in brackets are part of a path, other brackets are placeholders', () => {
+  for (const t of ['Add a loading state to C:/web/app/[id]/page.tsx', 'Test src/app/[...slug]/route.ts with an empty path', 'Read app/[[...all]]/page.tsx']) expect(cleanLine(t)).toBe(t)
+  for (const t of ['Read [file name] again', 'Open C:/web/[your folder]/a.ts', 'Fix src/a.ts [optional]', 'Then run ...']) expect(cleanLine(t)).toBe('')
+})
