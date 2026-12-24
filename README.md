@@ -50,7 +50,7 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
     preamble or closing line ("Here are some follow-ups:", "No further follow-ups."), a line ending in a colon and a
     line in the assistant's voice ("I will …", "Would you like …", "Tôi sẽ …") are not rows;
   - a row longer than 160 characters (file paths not counted) or 500 characters in all, or containing `...`, `…` or
-    `[...]`, is dropped;
+    `[...]` (except a route segment such as `app/[id]/page.tsx`), is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
     "không push") is dropped;
   - a verify row naming a file path that does not exist is dropped (up to six words after a space are tried as part

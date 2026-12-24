@@ -332,11 +332,14 @@ export function existsTarget(p) {
 const MAX_PATH_WORDS = 6
 async function existsWithSpaces($, text, p) {
   const rest = text.slice(text.indexOf(p) + p.length)
-  const words = /^ [^,;"'<>|*?:]*/.exec(rest)?.[0].trim().split(" ").slice(0, MAX_PATH_WORDS) || []
+  const words = /^ [^,;"'`<>|*?:]*/.exec(rest)?.[0].trim().split(" ").slice(0, MAX_PATH_WORDS) || []
   let candidate = p
   for (const word of words) {
     candidate += " " + word
-    if (await $.fs.exists(existsTarget(candidate.replace(/[.!]+$/, "")))) return true
+    // "(see C:/a b/c.json)" closes a bracket the path does not own; "Report (1)" owns it.
+    for (const path of new Set([candidate.replace(/[.!]+$/, ""), candidate.replace(/[.!)]+$/, "")])) {
+      if (await $.fs.exists(existsTarget(path))) return true
+    }
   }
   return false
 }
@@ -409,7 +412,7 @@ let recentUser = []
 
 // Each cue starts a word. "dung" is "đừng" typed without accents, but also half of "nội dung", "dung lượng" and, without
 // accents, "sử dụng", "người dùng", "xây dựng" ...: those pairs are left out.
-const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|sử|su|áp|ap|xây|xay|người|nguoi|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|bao|công|cong|thông|thong|lợi|loi)\\s+)dung(?!\\s+(?:lượng|luong|sai|tích|tich)(?!\\p{L}))"
+const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|sử|su|áp|ap|xây|xay|(?<!(?:mọi|moi)\\s)(?:người|nguoi)|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|(?<!(?:thành|thanh)\\s)(?:công|cong)|thông|thong|lợi|loi)[^\\S\\n]+)dung(?!\\s+(?:lượng|luong|sai|tích|tich)(?!\\p{L}))"
 const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])(không|khong|đừng|" + DUNG + "|cấm|tránh(?!\\s+ảnh\\s+hưởng)|do\\s+not|don['’]?t|never|without)\\s+(?:được\\s+|cần\\s+|nên\\s+|hề\\s+)?(\\p{L}+)", "giu")
 // What follows "không <verb>" when it reports a failure and forbids nothing: "không gửi được", "không đăng nhập được."
 // The same line only: the next prompt often starts with "Được rồi". "không xóa file được tạo hôm qua" is a passive: a ban.
@@ -441,8 +444,11 @@ export function dropForbidden(items, verbs) {
 export function dropOffTopic(items, latest, checks) {
   const request = String(latest ?? "").toLowerCase()
   if (!request) return items
+  const files = (checks || []).map((c) => c.read || c.wrote).filter(Boolean)
   return items.filter((item) => {
     if (item.tag !== "NEXT" && item.tag !== "HANDOFF") return true
+    const row = normCommand(item.text) // a path with spaces is found whole only by looking for the file itself
+    if (files.some((file) => file.includes(" ") && mentions(row, file))) return true
     return extractPaths(item.text).every((path) => {
       const name = path.split(/[\\/]/).pop().toLowerCase()
       if (!name || request.includes(name)) return true
@@ -641,6 +647,7 @@ export function dropUnknownCommands(items, known) {
 // representable by the local verb guard, or those clauses overflow, persist a fail-closed marker as well.
 const INCOMPLETE_CONTEXT = "[followup context incomplete: stay silent]"
 const CONSTRAINT_CUE = /\b(?:do\s+not|don['’]?t|never|without|only|must|cannot|can['’]?t|no|not|require[ds]?)\b|không|khong|đừng|dung|cấm|tránh|chỉ/iu
+const NOT_A_CUE = /(?<![\p{L}\p{M}])(?:nội\s+dung|dung\s+lượng|tránh\s+ảnh\s+hưởng)(?!\p{L})/giu
 const SIMPLE_PROHIBITION = /^(?:do\s+not|don['’]?t|never|không|khong|đừng|dung|cấm|tránh)\s+\p{L}+/iu
 // "Không gửi được DM." matches a constraint cue but asks for nothing the filters could miss.
 const onlyReportsFailure = (s) => {
@@ -651,7 +658,7 @@ const onlyReportsFailure = (s) => {
 export function budgetUserText(text) {
   const t = String(text ?? "").trim()
   if (t.length <= MAX_USER_TEXT) return t
-  const constraints = t.split(/(?<=[.!?;])\s+|\n+/u).filter((s) => CONSTRAINT_CUE.test(s))
+  const constraints = t.split(/(?<=[.!?;])\s+|\n+/u).filter((s) => CONSTRAINT_CUE.test(s.replace(NOT_A_CUE, "")))
   const kept = constraints.join("\n")
   const unsafe = t.includes(INCOMPLETE_CONTEXT) || kept.length > 1600
     || constraints.some((s) => !SIMPLE_PROHIBITION.test(s.trim()) || !(forbiddenVerbs(s).length || onlyReportsFailure(s))

@@ -2499,7 +2499,8 @@ test('forbiddenVerbs reads neither ordinary words with "dung" or "tránh" nor a 
   expect(forbiddenVerbs('không xóa file được tạo hôm qua')).toEqual(['xóa'])
   expect(forbiddenVerbs('không push khi được hỏi')).toEqual(['push'])
   expect(forbiddenVerbs('không được chạy lại')).toEqual(['chạy'])
-  for (const t of ['nhớ dung push', 'ok dung push nhe', '- dung push', '"dung push"', 'đừng push được không?', "don't push\nĐược rồi làm tiếp", 'Không push\nĐược, làm tiếp đi']) {
+  for (const t of ['nhớ dung push', 'ok dung push nhe', '- dung push', '"dung push"', 'đừng push được không?', "don't push\nĐược rồi làm tiếp", 'Không push\nĐược, làm tiếp đi',
+    'Build thành công\ndung push', 'moi nguoi dung push', 'build thanh cong dung push nhe', 'da bao dung push roi']) {
     expect(forbiddenVerbs(t)).toEqual(['push'])
   }
 })
@@ -2540,6 +2541,11 @@ test('an edit makes a command stop counting as a check, but its files stay part 
   expect(b).toContain('Tóm tắt C:/app/lib')
 })
 
+test('dropOffTopic finds a file of this turn whose path has spaces', () => {
+  const rows = [{ tag: 'NEXT', text: 'Sửa C:/me/My Project/src/a.ts' }, { tag: 'NEXT', text: 'Sửa C:/me/My Project/src/b.ts' }]
+  expect(dropOffTopic(rows, 'Vì sao lỗi?', [{ read: 'c:/me/my project/src/a.ts' }])).toEqual([rows[0]])
+})
+
 test('a ban survives a next prompt that starts with "Được rồi"', async ($, on) => {
   const seen = fresh()
   stubs(on, 'NEXT: Push nhánh fix/login lên origin\nNEXT: Xem diff của file cấu hình', null, seen)
@@ -2556,7 +2562,7 @@ test('a long prompt that reports a failure still gets a menu', async ($, on) => 
   const seen = fresh()
   stubs(on, THREE, null, seen)
   await start($)
-  await $.prompt.submit({ text: 'Mô tả lỗi. '.repeat(250) + '\nKhông gửi được DM cho khách.\n' + 'Chi tiết thêm. '.repeat(250) })
+  await $.prompt.submit({ text: 'Mô tả lỗi. '.repeat(250) + '\nKhông gửi được DM cho khách.\nDung lượng ổ C còn 10GB.\nTránh ảnh hưởng dây chuyền.\nCập nhật nội dung store.\n' + 'Chi tiết thêm. '.repeat(250) })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(await band($)).toContain('Chạy lại toàn bộ test')
 })
@@ -2574,6 +2580,19 @@ test('a verify row is kept when its path with spaces exists, and dropped when no
   expect(b).not.toContain('gone')
   expect(b).not.toContain('John.Doe')
   expect((seen.store.stats as any).dropped).toEqual({ missing: 3 })
+})
+
+test('a path with spaces is found inside backticks and parentheses', async ($, on) => {
+  const seen = fresh()
+  seen.missing = ['C:/Program', 'C:/me/Report']
+  seen.present = ['C:/Program Files/App/c.json', 'C:/me/Report (1)']
+  stubs(on, 'VERIFY: Đọc `C:/Program Files/App/c.json` và xác nhận\nVERIFY: Đọc cấu hình (C:/Program Files/App/c.json) rồi so sánh\nVERIFY: Liệt kê C:/me/Report (1)', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const b = await band($)
+  expect(b).toContain('và xác nhận')
+  expect(b).toContain('rồi so sánh')
+  expect(b).toContain('Report (1)')
 })
 
 test('route folders in brackets are part of a path, other brackets are placeholders', () => {
