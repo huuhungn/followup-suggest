@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.4.0.
+Version 2.4.1.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -13,7 +13,7 @@ Enter. Nothing is ever sent for you.
   1. [verify] ★ Run the tests for the parser change in /home/me/app/src/parser.ts
   2. [next] Add the missing error message for an empty config file
   ⏎ Insert all 2 (do them together)
-  ✕ Hide · /fu 1 3 · /fu all · /fu show · /fu off to switch off
+  ✕ Hide · /fu no 2 drops a row · /fu ask digs deeper · /fu off
 ```
 
 Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this mod does not replace it.
@@ -130,7 +130,7 @@ placeholder or a question, are not counted).
 | `/fu ask` | Ask for one to four questions about the last answer instead of next steps: why it holds, when it fails, what was left out. One model call, like `/fu now`. They replace the menu on screen; when the model has no question, that menu stays |
 | `/fu starters` | Show your saved opening prompts. `/fu starters add <text>` or `/fu starters add 2` (row 2 of the menu) saves one, five at most; `/fu starters clear` removes them all. Applies to all sessions |
 | `/fu hide`, `/fu show` | Fold the band into one line, or open it again |
-| `/fu log` | Show or hide the last 3 menus and what happened to each row: ➤ sent, ✎ inserted but changed or not sent, unused (30 are kept) |
+| `/fu log` | Show or hide the last 3 menus and what happened to each row: ➤ sent, ✎ inserted but changed or not sent, unused (10 are kept) |
 | `/fu off`, `/fu on` | Switch the mod off or on for this session. Off also removes the menu on screen and discards one still being written; `on` does not bring it back. While off, no model call is made and your prompts are not recorded |
 | `/fu manual`, `/fu auto` | Manual mode makes no model call after an answer; `/fu now` asks when you want a menu. `auto` (the default) brings back a menu after each answer. Applies to all sessions |
 | `/fu limit 50-99`, `/fu limit off` | Pause automatic menus once a usage limit of your plan is this full (default 90). `/fu limit` alone shows the setting. Applies to all sessions |
@@ -174,7 +174,7 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
 - Everything stays on your machine, in Claude Code's plugin store (`~/.claude/plugins/store/`, JSON files named
   `followup-suggest_*.json`; installing from the marketplace and loading with `--plugin-dir` use different files, so
   statistics and settings do not carry over between the two). Nothing is sent anywhere except the model calls below.
-- Per session the store keeps the current menu, the kept rows, the last 30 menus, and up to 4 recent prompts (at most 4000 characters
+- Per session the store keeps the current menu, the kept rows, the last 10 menus, and up to 4 recent prompts (at most 4000 characters
   in total, used to respect what you forbade). Oversized requests retain their first/last 1100 characters and up to 1600
   characters of detected constraint clauses. If these clauses overflow or cannot be represented by the local verb
   guard, the mod stays silent while that incomplete context remains in recent history, including after resume.

@@ -2,6 +2,18 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.4.1 (2026-12-26)
+
+- Fixed: when the store could not be read as a session opened, the next save wrote an empty state over the record, and
+  history, `/fu off` and remembered prohibitions were lost. Nothing is saved until the record has been read; a later
+  event reads it again and merges it with what happened meanwhile, and one toast says that it could not be read.
+- Fixed: a new row that only began like the text in the input box was marked as added, and picking it did nothing.
+- Fixed: `/fu forget` left records behind that had dropped out of the list of stored sessions (Claude Code 2.1.326
+  cannot list them and deletes the listed ones, as before).
+- Fixed: a session that was unattended at first never saved, also after someone attached to it.
+- The history keeps the last 10 menus instead of 30. It was most of a file that every session rewrites.
+- The line under the rows names `/fu no 2`, `/fu ask` and `/fu off`; the number keys are already drawn on the rows.
+
 ## 2.4.0 (2026-12-25)
 
 - `/fu ask`: one to four questions to dig deeper into the last answer, for the explanations that rightly get no menu.

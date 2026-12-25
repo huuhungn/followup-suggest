@@ -15,7 +15,7 @@ type Seen = {
   forkCut?: (signal: AbortSignal) => Promise<void>
   rateLimits?: Array<{ kind: string; percentUsed: number; resetsAt?: string }>; toasts?: string[]
   versions?: Record<string, number>; beforeSet?: (key: string) => void
-  sid?: string; messages?: unknown[]
+  sid?: string; messages?: unknown[]; noKeys?: boolean
 }
 
 // Stubs answer in Claude Code's place, in the shape the test kit asks for per event.
@@ -62,6 +62,10 @@ function stubs(on: any, forkText: string | null, haikuText: string | null, seen:
     if (seen.storeDeleteGate) await seen.storeDeleteGate(e.key)
     delete seen.store[e.key]
     return { value: undefined }
+  })
+  on('store.keys', () => {
+    if (seen.noKeys) throw new Error('unknown method store.keys')
+    return { value: Object.keys(seen.store) }
   })
   on('fs.exists', async (_api: unknown, e: { path: string }) => {
     if (seen.existsGate) await seen.existsGate()
@@ -1877,7 +1881,7 @@ test('a one-row menu does not offer /fu 1 3 or /fu all in its footer', async ($,
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   const one = await band($)
-  expect(one).toContain('Ẩn gợi ý · /fu 1 · /fu show')
+  expect(one).toContain('Ẩn gợi ý · /fu no 2')
   expect(one).not.toContain('/fu 1 3')
   expect(one).not.toContain('/fu all')
 })
@@ -3442,4 +3446,139 @@ test('/fu no removes the row it was asked to, even when a new menu lands while i
   const b = await band($)
   expect(b).toContain('Chạy lại toàn bộ test')
   expect(b).not.toContain('Viết phần hai')
+})
+
+// Band reads fail until `repair()` is called; writes keep working, as after a store file was fixed under the process.
+const unreadable = (seen: Seen) => {
+  let broken = true
+  seen.storeGetGate = async (key) => { if (broken && key.startsWith('band:')) throw new Error('corrupt store') }
+  return () => { broken = false }
+}
+const savedBand = (more: Record<string, unknown>) => ({ at: Date.now(), menuAt: Date.now(), last: [{ tag: 'NEXT', text: 'Mở lại việc cũ' }], used: [], enabled: true, recentUser: ['đừng push gì cả'], history: [{ at: 1, items: [{ tag: 'NEXT', text: 'Việc đã xong', state: 'sent' }] }], ...more })
+
+test('a saved record that could not be read is not overwritten, and /fu off and prohibitions survive', async ($, on) => {
+  const seen = fresh()
+  const repair = unreadable(seen)
+  const old = savedBand({ enabled: false, last: [] })
+  seen.store['band:test-session'] = old
+  stubs(on, THREE, null, seen)
+  await start($)
+  await answered($)
+  await send($, 'Sửa tiếp đi')
+  expect(seen.toasts?.filter((t) => t === STRINGS.en.unread || t === STRINGS.vi.unread).length).toBe(1)
+  repair()
+  await allSaved($)
+  expect(seen.store['band:test-session']).toEqual(old)
+  await send($, 'Việc khác')
+  await allSaved($)
+  const rec = seen.store['band:test-session'] as any
+  expect(rec.enabled).toBe(false)
+  expect(rec.recentUser).toEqual(['đừng push gì cả', 'Sửa tiếp đi'])
+  expect(rec.history.map((h: any) => h.items[0].text)).toEqual(['Việc đã xong', 'Chạy lại toàn bộ test của thay đổi này'])
+})
+
+test('a later read of the saved record keeps the menu that is on screen', async ($, on) => {
+  const seen = fresh()
+  const repair = unreadable(seen)
+  seen.store['band:test-session'] = savedBand({})
+  stubs(on, THREE, null, seen)
+  await start($)
+  await answered($)
+  repair()
+  const b = await band($)
+  expect(b).toContain('Xem diff')
+  expect(b).not.toContain('Mở lại việc cũ')
+  expect((await fu($, 'log')).text).toBeFalsy()
+  expect(await band($)).toContain('Việc đã xong')
+})
+
+test('a saved menu that could not be read comes back once it can', async ($, on) => {
+  const seen = fresh()
+  const repair = unreadable(seen)
+  seen.store['band:test-session'] = savedBand({})
+  stubs(on, THREE, null, seen)
+  await start($)
+  expect(await band($)).not.toContain('Mở lại việc cũ')
+  repair()
+  expect(await band($)).toContain('Mở lại việc cũ')
+})
+
+test('moving on while the saved record is being read does not lose it', async ($, on) => {
+  const seen = fresh(), reading = gate(), proceed = gate()
+  seen.store['band:test-session'] = savedBand({ last: [] })
+  seen.storeGetGate = async (key) => {
+    if (key === 'band:test-session') { seen.storeGetGate = undefined; reading.release(); await proceed.promise }
+  }
+  stubs(on, THREE, null, seen)
+  await start($)
+  const drawing = band($)
+  await reading.promise
+  const starting = $.turn.start({ turnId: 't', text: 'Việc mới' })
+  proceed.release()
+  await Promise.all([drawing, starting])
+  await answered($)
+  await allSaved($)
+  expect((seen.store['band:test-session'] as any).history[0].items[0].text).toBe('Việc đã xong')
+})
+
+test('a row that only starts like the draft is not marked as taken and can still be picked', async ($, on) => {
+  const seen = fresh()
+  seen.draft = LONG.slice(0, 50) + ' nhưng làm cách khác'
+  stubs(on, 'NEXT: ' + LONG, null, seen)
+  await start($)
+  await answered($)
+  expect(await band($)).not.toContain('✓')
+  await fu($, '1')
+  expect(seen.fills.join('')).toContain(LONG)
+})
+
+test('the history keeps the last 10 menus', async ($, on) => {
+  const seen = fresh()
+  const history = Array.from({ length: 12 }, (_, i) => ({ at: i + 1, items: [{ tag: 'NEXT', text: 'Việc số ' + i, state: 'sent' }] }))
+  seen.store['band:test-session'] = savedBand({ last: [], history })
+  stubs(on, THREE, null, seen)
+  await start($)
+  await send($, 'Việc mới')
+  await allSaved($)
+  const kept = (seen.store['band:test-session'] as any).history
+  expect(kept.length).toBe(10)
+  expect(kept[0].items[0].text).toBe('Việc số 2')
+})
+
+for (const noKeys of [false, true]) {
+  test('/fu forget ' + (noKeys ? 'falls back to the index where keys cannot be listed' : 'deletes records that left the index'), async ($, on) => {
+    const seen = blank()
+    seen.noKeys = noKeys
+    seen.store['band:indexed'] = savedBand({})
+    seen.store['band:orphan'] = savedBand({})
+    seen.store['bands'] = ['band:indexed']
+    stubs(on, THREE, null, seen)
+    await start($)
+    await fu($, 'forget')
+    expect(seen.store['band:indexed']).toBeUndefined()
+    if (noKeys) expect(seen.store['band:orphan']).toBeDefined()
+    else expect(seen.store['band:orphan']).toBeUndefined()
+  })
+}
+
+test('a session that someone attaches to later starts saving', async ($, on) => {
+  const seen = fresh()
+  seen.attended = '0'
+  stubs(on, THREE, null, seen)
+  await start($)
+  await send($, 'Sửa hàm parse') // saves, and finds nobody watching
+  await allSaved($)
+  expect(seen.store['band:test-session']).toBeUndefined()
+  seen.attended = undefined
+  await answered($)
+  await allSaved($)
+  expect(seen.store['band:test-session']).toBeDefined()
+})
+
+test('the footer names the row and question commands and fits 70 cells in both languages', () => {
+  for (const lang of ['en', 'vi'] as const) {
+    expect(displayWidth(STRINGS[lang].hide)).toBeLessThanOrEqual(70)
+    for (const command of ['/fu no 2', '/fu ask', '/fu off']) expect(STRINGS[lang].hide).toContain(command)
+    expect(STRINGS[lang].hide).not.toContain('/fu show')
+  }
 })
