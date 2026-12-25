@@ -10,9 +10,10 @@
 // quality ranking (verify > smallest reversible step > handoff), no unauthorized side effects, sendable verbatim.
 const RULES = [
   "You are NOT continuing the task. Reply ONLY with follow-up prompt lines for the user's menu, or exactly: NONE",
-  "Output 0 to 5 lines, best first, each as  TAG: prompt",
+  "Output 0 to 5 lines, best first, each as  TAG [label]: prompt",
   "TAG is one of: VERIFY (check, test or read back what was just produced), NEXT (the smallest reversible next implementation step),",
   "HANDOFF (prepare a reviewable or handoff-ready result), INPUT (the task waits on the user's decision: the user's answer, e.g. choosing one of the options you offered and restating it).",
+  "label names what the prompt does in 2 to 5 words, at most 32 characters, in the prompt's language, so the user can scan the menu. It is only shown beside the prompt and never sent, so the prompt must be complete without it.",
   "Users often click Insert all: the user inserts every row at once and sends them as one message, so every row must still make sense next to all the others.",
   "So never offer two rows that answer the same decision differently (approve it / skip it, option A / option B). For each open decision write ONE row:",
   "the option you recommended, restated; when you recommended none, a row asking you to decide and carry out the option you judge best for that decision.",
@@ -72,7 +73,7 @@ export const STRINGS = {
     rowsSet: (n) => "at most " + plural(n, "row", "rows") + " per menu from the next answer (/fu rows auto to undo).",
     reset: "statistics and automatic adjustments cleared.",
     noSuggestions: "no suggestions yet.",
-    usage: (n, hidden) => "use /fu 1, /fu 2 3, /fu all, /fu no 2, /fu hide, /fu show, /fu now, /fu off or /fu stats (" + plural(n, "suggestion", "suggestions") + " now" + (hidden ? ", hidden" : "") + ").",
+    usage: (n, hidden) => "use /fu 1, /fu 2 3, /fu all, /fu no 2, /fu hide, /fu show, /fu now, /fu limit 90, /fu off or /fu stats (" + plural(n, "suggestion", "suggestions") + " now" + (hidden ? ", hidden" : "") + ").",
     langSet: { en: "UI language: English.", vi: "UI language: Vietnamese (tiếng Việt).", auto: "UI language: automatic (follows your latest prompt)." },
     langHelp: (now) => "use /fu lang en, /fu lang vi or /fu lang auto. Now: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "shown " + shown + " suggestions, you used " + taken + " (" + pct + "%), silent in " + silent + " turns. By type (used/shown): " + byTag + ". "
@@ -95,6 +96,13 @@ export const STRINGS = {
     forgot: (n) => "deleted the stored menus, history and recent prompts of " + plural(n, "session", "sessions") + " (statistics and settings kept).",
     needsNewer: "suggestions need a newer Claude Code (the model.fork mods API is missing); off for this session.",
     refused: "the input box did not take the suggestion (close the open dialog first)",
+    copied: "this app has no input box the mod can fill: copied to the clipboard instead, paste it to use it.",
+    noBox: "this app has no input box the mod can fill, and nothing could be copied. The text:",
+    limitPaused: (window, pct) => "paused: " + window + " " + pct + "% used · /fu limit",
+    limitSet: (n) => "automatic suggestions pause once a usage limit of your plan is " + n + "% used (/fu limit off to undo).",
+    limitOff: "automatic suggestions no longer pause near a usage limit.",
+    limitHelp: (now) => "use /fu limit 50-99 or /fu limit off. Now: " + (now ? now + "%" : "off") + ".",
+    windows: { five_hour: "5-hour limit", seven_day: "weekly limit", other: "usage limit" },
     styleSet: (text) => "from the next menu on, suggestions follow: " + text + " (/fu style off to stop).",
     styleNow: (text) => "standing preference: " + text + " (/fu style off to stop).",
     styleNone: "no standing preference. Use /fu style <text>, for example: /fu style prefer checks that only read files.",
@@ -113,6 +121,7 @@ export const STRINGS = {
       ended: "that turn was interrupted or ended in an error",
       short: "it was very short",
       manual: "manual mode is on (/fu now asks for a menu)",
+      limit: "a usage limit of your plan is nearly used up (/fu now still asks for a menu, /fu limit changes this)",
       agents: "a background agent was still working; its report brings the menu",
       queued: "a prompt you had typed was waiting to be sent",
       context: "a recent request is too long for the mod to keep track of everything it rules out",
@@ -149,7 +158,7 @@ export const STRINGS = {
     rowsSet: (n) => "mỗi lượt tối đa " + n + " dòng gợi ý, từ câu trả lời tiếp theo (/fu rows auto để trả về tự động).",
     reset: "đã xóa thống kê và mọi điều chỉnh tự động.",
     noSuggestions: "chưa có gợi ý nào.",
-    usage: (n, hidden) => "dùng /fu 1, /fu 2 3, /fu all, /fu no 2, /fu hide, /fu show, /fu now, /fu off hoặc /fu stats (hiện có " + n + " gợi ý" + (hidden ? ", đang ẩn" : "") + ").",
+    usage: (n, hidden) => "dùng /fu 1, /fu 2 3, /fu all, /fu no 2, /fu hide, /fu show, /fu now, /fu limit 90, /fu off hoặc /fu stats (hiện có " + n + " gợi ý" + (hidden ? ", đang ẩn" : "") + ").",
     langSet: { en: "ngôn ngữ giao diện: tiếng Anh (English).", vi: "ngôn ngữ giao diện: tiếng Việt.", auto: "ngôn ngữ giao diện: tự động (theo prompt mới nhất của bạn)." },
     langHelp: (now) => "dùng /fu lang en, /fu lang vi hoặc /fu lang auto. Hiện: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "đã hiện " + shown + " gợi ý, bạn dùng " + taken + " (" + pct + "%), im lặng " + silent + " lượt. Theo loại (dùng/hiện): " + byTag + ". "
@@ -172,6 +181,13 @@ export const STRINGS = {
     forgot: (n) => "đã xóa menu, lịch sử và prompt gần đây đã lưu của " + n + " phiên (giữ thống kê và cài đặt).",
     needsNewer: "gợi ý cần Claude Code mới hơn (thiếu API model.fork của mods); tắt trong phiên này.",
     refused: "ô nhập chưa nhận gợi ý (hãy đóng hộp thoại đang mở trước)",
+    copied: "ứng dụng này không cho mod điền vào ô nhập: đã chép vào clipboard, bạn dán vào để dùng.",
+    noBox: "ứng dụng này không cho mod điền vào ô nhập và cũng không chép được. Nội dung:",
+    limitPaused: (window, pct) => "tạm ngừng: " + window + " đã dùng " + pct + "% · /fu limit",
+    limitSet: (n) => "gợi ý tự động sẽ tạm ngừng khi một hạn mức của gói đã dùng " + n + "% (/fu limit off để bỏ).",
+    limitOff: "gợi ý tự động không còn tạm ngừng khi gần hết hạn mức.",
+    limitHelp: (now) => "dùng /fu limit 50-99 hoặc /fu limit off. Hiện: " + (now ? now + "%" : "đang tắt") + ".",
+    windows: { five_hour: "hạn mức 5 giờ", seven_day: "hạn mức tuần", other: "hạn mức" },
     styleSet: (text) => "từ lượt gợi ý tới, gợi ý sẽ theo: " + text + " (/fu style off để bỏ).",
     styleNow: (text) => "chỉ dẫn lâu dài: " + text + " (/fu style off để bỏ).",
     styleNone: "chưa có chỉ dẫn lâu dài. Dùng /fu style <câu>, ví dụ: /fu style ưu tiên bước kiểm chứng chỉ đọc file.",
@@ -190,6 +206,7 @@ export const STRINGS = {
       ended: "lượt đó bị ngắt hoặc kết thúc bằng lỗi",
       short: "câu trả lời rất ngắn",
       manual: "đang ở chế độ thủ công (/fu now để lấy gợi ý)",
+      limit: "một hạn mức của gói sắp hết (/fu now vẫn lấy được gợi ý, /fu limit để đổi)",
       agents: "một agent nền còn đang chạy; gợi ý sẽ hiện khi nó báo cáo",
       queued: "prompt bạn gõ sẵn đang chờ gửi",
       context: "một yêu cầu gần đây quá dài để mod theo dõi hết những điều bạn cấm",
@@ -724,14 +741,20 @@ export function cleanLine(raw) {
 // Untagged framing around the menu: a preamble, or a line saying there is nothing to suggest.
 const FRAMING = /^(?:here(?:['’]s| is| are)\b|sure\b|certainly\b|of course\b|no (?:further |more |other )?(?:follow[- ]?ups?|suggestions?|next steps?)\b|nothing\b|dưới đây|sau đây|không có gợi ý|không cần thêm)/iu
 
-// One model line -> { tag, text } or null. An untagged line counts as NEXT. Markdown emphasis around the tag
-// (**VERIFY:**, - **NEXT**:) is read past.
+// One model line -> { tag, text, label? } or null. An untagged line counts as NEXT. Markdown emphasis around the tag
+// (**VERIFY:**, - **NEXT**:) is read past. An unusable label is left out.
+const MAX_LABEL_CELLS = 40
+function cleanLabel(raw) {
+  const label = cleanLine(raw)
+  return displayWidth(label) <= MAX_LABEL_CELLS ? label : ""
+}
 export function parseLine(line) {
-  const m = /^\s*(?:[-*•]|\d+[.)])?\s*[*_]*(VERIFY|NEXT|HANDOFF|INPUT)[*_]*\s*[:|–-]\s*(?:\*{1,2}|_{1,2})?\s*(.+)$/i.exec(String(line ?? ""))
+  const m = /^\s*(?:[-*•]|\d+[.)])?\s*[*_]*(VERIFY|NEXT|HANDOFF|INPUT)[*_]*\s*(?:\[([^\]]*)\][*_]*\s*)?[:|–-]\s*(?:\*{1,2}|_{1,2})?\s*(.+)$/i.exec(String(line ?? ""))
   const tag = m ? m[1].toUpperCase() : "NEXT"
-  const text = cleanLine(m ? m[2] : line)
+  const text = cleanLine(m ? m[3] : line)
   if (!text || (!m && FRAMING.test(text))) return null
-  return { tag, text }
+  const label = m ? cleanLabel(m[2]) : ""
+  return label ? { tag, text, label } : { tag, text }
 }
 
 export function parsePrompts(raw) {
@@ -932,7 +955,7 @@ function persist($) {
         gone.add(over[0])
         await $.store.delete(over.shift())
       }
-      await $.store.set("bands", [...(await readIndex()).filter((k) => !gone.has(k)), key])
+      await updateShared($, "bands", (now) => [...(now || []).filter((k) => !gone.has(k)), key])
       pruned = true
     } catch (err) { /* persistence must never get in the way */ }
   })
@@ -989,7 +1012,10 @@ async function load($) {
     }
     if (Date.now() - Number(saved.at) < KEEP_MS && Array.isArray(saved.last)) {
       // The store is a file on disk: clean restored text like fresh model output.
-      last = saved.last.filter((it) => it && TAGS[it.tag] && typeof it.text === "string" && cleanLine(it.text)).map((it) => ({ tag: it.tag, text: cleanLine(it.text) })).slice(0, MAX_ITEMS)
+      last = saved.last.filter((it) => it && TAGS[it.tag] && typeof it.text === "string" && cleanLine(it.text)).map((it) => {
+        const label = typeof it.label === "string" ? cleanLabel(it.label) : ""
+        return { tag: it.tag, text: cleanLine(it.text), ...(label ? { label } : {}) }
+      }).slice(0, MAX_ITEMS)
       menuAt = Number(saved.menuAt) || Number(saved.at)
       restored = last.length > 0
       used = new Set((saved.used || []).filter((n) => Number.isInteger(n) && n >= 0 && n < last.length))
@@ -1045,21 +1071,32 @@ async function setCollapsed($, value) {
 
 // Local usage counters (kept in the plugin's own store): how many suggestions were shown and how many were taken,
 // per tag, plus how often the model chose silence. This is how to tell, with numbers, whether the menu helps.
-// All counts of one event go in one read and one write: the store file is shared by every open session, and each
-// extra round trip widens the window in which two sessions overwrite each other's counts. Within this session the
-// writes (and /fu reset) take turns, so a click during a menu's write cannot drop either count.
+// All counts of one event go in one read and one write. Within this session the writes (and /fu reset) take turns, so a
+// click during a menu's write cannot drop either count; updateShared keeps the counts of other sessions.
 let statsWrites = Promise.resolve()
+
+// Read, change and write one store key that every open session shares. The write lands only if nobody else wrote the key
+// since the read; otherwise it starts over from the new value. A Claude Code without versioned reads answers with the
+// bare value: a plain write then, as before.
+const MAX_STORE_TRIES = 8
+async function updateShared($, key, change) {
+  for (let i = 0; i < MAX_STORE_TRIES; i++) {
+    const read = await $.store.get(key, { isVersioned: true })
+    if (!read || typeof read.version !== "number") return $.store.set(key, change(read))
+    const r = await $.store.set(key, change(read.value), { ifVersion: read.version })
+    if (!r || r.isSet) return
+  }
+}
+
 function bump($, counts) {
   if (!counts.length) return statsWrites
   statsWrites = statsWrites.then(async () => {
     try {
-      const stats = (await $.store.get("stats")) || {}
-      for (const [group, tag, n = 1] of counts) {
-        const g = stats[group] || {}
-        g[tag] = (Number(g[tag]) || 0) + (Number(n) || 0)
-        stats[group] = g
-      }
-      await $.store.set("stats", stats)
+      await updateShared($, "stats", (now) => {
+        const stats = { ...now }
+        for (const [group, tag, n = 1] of counts) stats[group] = { ...stats[group], [tag]: (Number(stats[group]?.[tag]) || 0) + (Number(n) || 0) }
+        return stats
+      })
     } catch (err) { /* statistics must never get in the way */ }
   })
   return statsWrites
@@ -1115,11 +1152,9 @@ async function loadStyle($) {
     return typeof style === "string" ? cleanText(style, MAX_STYLE_CHARS) : ""
   } catch (err) { return "" }
 }
+const cleanAvoid = (list) => Array.isArray(list) ? list.filter((t) => typeof t === "string").map(cleanLine).filter(Boolean).slice(-MAX_AVOID) : []
 async function loadAvoid($) {
-  try {
-    const list = await $.store.get("avoid")
-    return Array.isArray(list) ? list.filter((t) => typeof t === "string").map(cleanLine).filter(Boolean).slice(-MAX_AVOID) : []
-  } catch (err) { return [] }
+  try { return cleanAvoid(await $.store.get("avoid")) } catch (err) { return [] }
 }
 // The session's skills and slash commands; null when there are none or the list cannot be read.
 async function loadCommands($) {
@@ -1131,6 +1166,25 @@ async function loadCommands($) {
 async function loadManual($) {
   try { return (await $.store.get("manual")) === true } catch (err) { return false }
 }
+
+// `/fu limit` (store key `limit`): automatic menus pause once a usage window of the plan is this full; 0 = never.
+const DEFAULT_LIMIT = 90
+async function loadLimit($) {
+  try {
+    const n = await $.store.get("limit")
+    return n === 0 || (Number.isInteger(n) && n >= 50 && n <= 99) ? n : DEFAULT_LIMIT
+  } catch (err) { return DEFAULT_LIMIT }
+}
+// The fullest window past the limit, or null. No figures (no subscription, an older Claude Code) = never paused.
+async function nearLimit($) {
+  try {
+    const limit = await loadLimit($)
+    if (!limit) return null
+    const over = ((await $.session.usage()).rateLimits || []).filter((w) => w.percentUsed >= limit && !(Date.parse(w.resetsAt) <= Date.now()))
+    return over.length ? over.reduce((a, b) => (b.percentUsed > a.percentUsed ? b : a)) : null
+  } catch (err) { return null }
+}
+let limitTold = "" // the kind of window whose pause was announced: one toast per pause, not one per answer
 
 function steeringHint(style, avoid) {
   let hint = ""
@@ -1171,36 +1225,44 @@ function tuningHint(t) {
 
 // Append `parts` to whatever is already in the input box (one per line) instead of replacing it.
 // `prompt.read()` resolves { text, cursor }; `prompt.fill` with mode "append" keeps the draft and adds after it.
-// False when the box refused the text (a dialog holds the keys): the row then gets no check mark and is not counted.
+// Resolves to "filled"; "copied" when the app draws its own input box, out of a mod's reach, and the clipboard took the
+// text; "no-box" when that failed too; "refused" when a dialog holds the keys (no check mark, not counted).
 // An app that did not answer may still have taken it (`unanswered`), so the box is read back to tell.
-async function addToDraft($, parts) {
+// `surface` is where the row was pressed; without it the copy goes to the session's first surface.
+export async function addToDraft($, parts, surface) {
   let hasDraft = false
   try {
     const box = await $.prompt.read()
     hasDraft = Boolean(box && String(box.text || "").trim())
   } catch (err) { /* treat an unreadable draft as empty */ }
   const r = await $.prompt.fill({ text: (hasDraft ? "\n" : "") + parts.join("\n"), mode: "append" })
-  if (!r || r.isFilled !== false) return true
-  if (r.refusal !== "unanswered") return false
-  const draft = await draftText($)
-  return parts.every((p) => draft.includes(normText(p).slice(0, 40)))
+  if (!r || r.isFilled !== false) return "filled"
+  let outcome = "refused"
+  if (r.refusal === "no_composer") {
+    outcome = "no-box"
+    try { if ((await $.ui.copy({ text: parts.join("\n"), ...(surface ? { surface } : {}) })).isCopied) outcome = "copied" } catch (err) { /* an older Claude Code has no ui.copy */ }
+  } else if (r.refusal === "unanswered") {
+    const draft = await draftText($)
+    if (parts.every((p) => draft.includes(normText(p).slice(0, 40)))) return "filled"
+  }
+  const T = L()
+  try { await $.ui.toast(outcome === "copied" ? T.copied : outcome === "no-box" ? T.noBox + " " + parts.join(" ") : T.refused) } catch (err) { /* only a courtesy */ }
+  return outcome
 }
 
 // Add suggestions by index. One suggestion goes in as plain text; several go in as a numbered list so Claude
 // reads them as a set of tasks to do together.
-async function addIndexes($, indexes) {
+async function addIndexes($, indexes, surface) {
   // A row already in the box is skipped; a checked row whose text has left the box (cleared, edited away) goes in again.
   const draft = await draftText($)
   const fresh = indexes.filter((i) => last[i] !== undefined && (!used.has(i) || !inDraft(draft, last[i])))
-  if (!fresh.length) return false
+  if (!fresh.length) return "filled"
   const parts = fresh.length === 1 ? [last[fresh[0]].text] : fresh.map((i, n) => (n + 1) + ". " + last[i].text)
-  if (!await addToDraft($, parts)) {
-    try { await $.ui.toast(L().refused) } catch (err) { /* only a courtesy */ }
-    return null
-  }
+  const outcome = await addToDraft($, parts, surface)
+  if (outcome === "refused" || outcome === "no-box") return outcome
   const counts = []
   for (const i of fresh) {
-    used.add(i)
+    if (outcome === "filled") used.add(i) // a check mark means "in the box"; a copied row stays ready to be copied again
     if (counted.has(i)) continue // already counted when it was first taken
     counted.add(i)
     counts.push(["used", last[i].tag], ["pos", String(i)])
@@ -1209,10 +1271,18 @@ async function addIndexes($, indexes) {
   bump($, counts)
   persist($)
   await redraw($)
-  return true
+  return outcome
+}
+
+// Does the label say more than the visible part of the prompt? Not when three quarters of its words are there already.
+function addsWords(label, shown) {
+  const words = [...wordSet(label)]
+  const seen = wordSet(shown)
+  return words.filter((w) => !seen.has(w)).length > words.length / 4
 }
 
 const MIN_TIP_COLS = 30 // a narrower band has no room for the rest of a cut row
+const MIN_TEXT_CELLS = 24 // what must be left of a row for its prompt once the label is drawn, the " — " included
 
 // The history (v1.3): a folded dim line while there is no live band, or, after `/fu log` / a click, a read-only panel with
 // the last few menus. Rows are dim; clicking one only adds its text to the input box (nothing is sent, no state changes).
@@ -1244,7 +1314,7 @@ function historyNodes($, Text, Button, lineWhenClosed, cols) {
         label: fit("    " + MARK[it.state] + " " + (i + 1) + ". [" + T.tags[it.tag] + "] " + (isRisky(it.text) ? "⚠ " : "") + text, cols),
         plain: true,
         dimColor: true,
-        onPress: async () => { await addToDraft($, [it.text]) },
+        onPress: async (press) => { await addToDraft($, [it.text], press?.surface) },
       }))
     })
   }
@@ -1425,7 +1495,7 @@ export function register(on, options) {
     lastAnswer = "" // a new or cleared conversation has no answer to suggest for yet
     noMenu = null
     try {
-      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all), or no N | now | hide | show | log | off | on | manual | auto | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | no N|clear | now | hide | show | log | off | on | manual | auto | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget]" })
+      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all), or no N | now | hide | show | log | off | on | manual | auto | limit | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | no N|clear | now | hide | show | log | off | on | manual | auto | limit N|off | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget]" })
     } catch (err) {
       // A name clash must not stop the rest of session.start.
     }
@@ -1566,9 +1636,7 @@ export function register(on, options) {
       const picked = arg ? pickIndexes(arg, last.length) : []
       if (!picked.length) return { text: L().noHelp(last.length, (await loadAvoid($)).length) }
       const gone = picked.map((i) => last[i])
-      const avoid = await loadAvoid($)
-      for (const it of gone) if (!avoid.includes(it.text)) avoid.push(it.text)
-      await $.store.set("avoid", avoid.slice(-MAX_AVOID))
+      await updateShared($, "avoid", (now) => [...new Set([...cleanAvoid(now), ...gone.map((it) => it.text)])].slice(-MAX_AVOID))
       // Drop the rows; the check marks of the rows that stay move with them.
       const keep = last.map((_, i) => i).filter((i) => !picked.includes(i))
       const moved = (set) => new Set(keep.flatMap((i, n) => (set.has(i) ? [n] : [])))
@@ -1583,6 +1651,13 @@ export function register(on, options) {
       persist($)
       await redraw($)
       return { text: L().noDone(gone.map((it) => it.text)) }
+    }
+    if (/^(limit|hạn-mức)(\s|$)/.test(word)) {
+      const arg = (word.split(/\s+/)[1] || "").replace(/%$/, "")
+      const n = arg === "off" || arg === "tắt" ? 0 : Number(arg)
+      if (!arg || !(n === 0 || (Number.isInteger(n) && n >= 50 && n <= 99))) return { text: L().limitHelp(await loadLimit($)) }
+      await $.store.set("limit", n)
+      return { text: n ? L().limitSet(n) : L().limitOff }
     }
     if (word === "manual" || word === "thủ-công") {
       await $.store.set("manual", true)
@@ -1611,7 +1686,10 @@ export function register(on, options) {
     if (!picked.length) return { text: L().usage(last.length, collapsed) }
     const folded = collapsed
     collapsed = false // picking from the keyboard opens a folded band so the check marks are visible
-    if (await addIndexes($, picked) === null) collapsed = folded // nothing went in: leave the band as it was
+    const outcome = await addIndexes($, picked)
+    if (outcome === "refused" || outcome === "no-box") collapsed = folded // nothing went in: leave the band as it was
+    if (outcome === "copied") return { text: L().copied }
+    if (outcome === "no-box") return { text: [L().noBox, ...picked.map((i) => last[i].text)].join("\n") }
     // Empty result: print nothing, so Claude doesn't read the command's output.
     return {}
   })
@@ -1723,7 +1801,12 @@ export function register(on, options) {
       const head = used.has(i) ? "✓ " : "  "
       const chip = "[" + T.tags[item.tag] + "]"
       const marks = " " + (i === 0 ? "★ " : "") + (isRisky(item.text) ? "⚠ " : "")
-      const room = cols - 3 - displayWidth(head + chip + marks)
+      let room = cols - 3 - displayWidth(head + chip + marks)
+      // The label is for scanning rows that are cut; a row that shows in full, has no room for both, or says the same
+      // where it can be seen goes without.
+      const label = item.label && displayWidth(item.text) > room && room - displayWidth(item.label) >= MIN_TEXT_CELLS
+        && addsWords(item.label, fit(item.text, room)) ? item.label : ""
+      if (label) room -= displayWidth(label) + 3
       const rest = cols >= MIN_TIP_COLS ? cutOff(item.text, room) : ""
       if (rest) tips.push({ scope: "fu-rest-" + i, text: "  … " + rest })
       return Button({
@@ -1732,11 +1815,13 @@ export function register(on, options) {
         hotkey: String(i + 1), // the engine draws "N: " before the children, so the row text carries no number of its own
         dimColor: used.has(i),
         ...(rest ? { hover: { scope: "fu-rest-" + i } } : {}),
-        onPress: async () => { await addIndexes($, [i]) },
+        onPress: async (press) => { await addIndexes($, [i], press?.surface) },
         children: [
           head,
           Text({ color: TAG_COLORS[item.tag], weight: used.has(i) ? "regular" : "semibold", dimColor: used.has(i), children: [chip] }),
-          marks + fit(item.text, room),
+          marks,
+          ...(label ? [Text({ weight: used.has(i) ? "regular" : "semibold", dimColor: used.has(i), children: [label] }), " — "] : []),
+          fit(item.text, room),
         ],
       })
     })
@@ -1755,7 +1840,7 @@ export function register(on, options) {
               : T.insertAll(last.length), cols - 3), // less the "0: " the engine draws for the hotkey
           plain: true,
           dimColor: allDone,
-          onPress: async () => { await addIndexes($, last.map((_, i) => i)) },
+          onPress: async (press) => { await addIndexes($, last.map((_, i) => i), press?.surface) },
         })]
       : []
     const hide = Button({
@@ -1822,6 +1907,17 @@ export function register(on, options) {
     if (!surfaces.length && debug !== "1") return next(e)
     if (await backgroundAgentsBusy($)) {
       noMenu = { why: "agents" }
+      return next(e)
+    }
+    const full = await nearLimit($)
+    if (epoch !== mine) return next(e)
+    if (!full) limitTold = ""
+    else {
+      noMenu = { why: "limit" }
+      const T = L()
+      const told = limitTold
+      limitTold = full.kind
+      if (told !== full.kind) { try { await $.ui.toast(T.limitPaused(T.windows[full.kind] || T.windows.other, Math.floor(full.percentUsed))) } catch (err) { /* only a courtesy */ } }
       return next(e)
     }
     // A prompt typed during this turn waits to start the next one: Claude Code holds it until the model call below returns,
