@@ -2,6 +2,17 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.4.0 (2026-12-25)
+
+- `/fu ask`: one to four questions to dig deeper into the last answer, for the explanations that rightly get no menu.
+- `/fu then 1 3`: row 1 goes into the input box now, row 3 waits and leads the band after the next finished answer. Kept
+  rows come back until they are sent or dropped, also when that answer gets no menu of its own. Nothing is sent for you.
+- `/fu starters`: up to five opening prompts of your own, shown in a new session and after `/clear`. None are built in.
+- Fixed: after `/clear`, or a `/resume` inside a running session, the band, history and recent prompts of the previous
+  conversation stayed, `/fu now` wrote suggestions for the cleared answer, and what the next conversation saved
+  overwrote the previous one's record. Claude Code reports no new session in this case, so the mod never noticed.
+- Fixed: `/fu no 1` could remove a row of a new menu that arrived while the dismissal was being saved.
+
 ## 2.3.0 (2026-12-25)
 
 - A row that is cut starts with a short label the model writes for it ("Review both changed files — Read C:/..."), so a
