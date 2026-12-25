@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.3.0.
+Version 2.4.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -24,7 +24,14 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   own model, through a cached fork, for follow-up prompts. The fork sees the whole conversation, so it knows the task
   and the limits you set. If the fork cannot answer within 60 seconds, Haiku is asked instead; it sees only the end of
   the answer (3500 characters), your latest request and the matching commands.
-- Silence is a normal result: explanations, factual answers and closed decisions get no menu.
+- Silence is a normal result: explanations, factual answers and closed decisions get no menu. To dig deeper into such an
+  answer, `/fu ask` gets one to four questions about it.
+- Rows kept with `/fu then` (marked ↪) lead the band after each finished answer, without a model call of their own, until
+  you send them, remove them with `/fu no` or drop them all with `/fu then off`. The model is told they are there, and
+  its own rows follow. At most four are kept.
+- Your own opening prompts (`/fu starters`) show up in a conversation that has no answer yet: a new session, or after
+  `/clear`. There are none until you add one.
+- `/clear` and `/resume` start from the band, history and recent prompts of the conversation they open.
 - No model call is made after a turn that was interrupted, refused or ended by an API error, or while a background
   subagent the main conversation started is still working: its report starts a new turn, and that turn gets the menu.
 - No model call is made either when you typed a prompt while the turn was running and it waits to start the next turn:
@@ -48,7 +55,8 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
 - Where the app draws an input box of its own that a mod cannot fill, a row is copied to the clipboard instead.
 - Each row has a tag: **verify** (check or read back what was just produced), **next** (the smallest reversible next
   step), **handoff** (prepare a reviewable result) or **answer** (the task waits on your decision: the row is your
-  answer, for example one of the options Claude offered). Every row is written as a message you would send, never as a
+  answer, for example one of the options Claude offered). `/fu ask` rows are tagged **question**, your own opening
+  prompts **starter**. Every row is written as a message you would send, never as a
   question back to you; a fact only you know gets no row.
 - The rows of one menu are meant to be sent together, since many people simply press Insert all: two rows never answer
   the same decision differently (approve it / skip it). An open decision gets one row, the option Claude recommended,
@@ -116,8 +124,11 @@ placeholder or a question, are not counted).
 |---|---|
 | `/fu` | Add row 1 to the input box. Without a menu it says why the last answer has none: a short answer, the model chose silence, the checks removed every row (and which), a background agent, manual mode, a usage limit nearly reached |
 | `/fu 2`, `/fu 1 3`, `/fu all` | Add rows to the input box. A row the mod already added (✓) whose text is still in the box is skipped; text you typed yourself is not recognised. When every chosen row is skipped, nothing happens. Ranges are not supported (`/fu 1-3` adds row 1) |
-| `/fu no 2`, `/fu no 1 3` | Remove rows from the band and keep them out of later menus: the model is told about the last 10 dismissed rows, and a row that comes back word for word is dropped. `/fu no clear` forgets them. Applies to all sessions |
+| `/fu then 1 3` | Do row 1 now, row 3 after it: row 1 goes into the input box, row 3 comes back at the top of the band after the next finished answer. `/fu then 3` only keeps row 3. `/fu then off` drops the kept rows; `/fu then` alone lists them |
+| `/fu no 2`, `/fu no 1 3` | Remove rows from the band and keep them out of later menus: the model is told about the last 10 dismissed rows, and a row that comes back word for word is dropped. `/fu no clear` forgets them. Applies to all sessions. On a starter it deletes the starter instead |
 | `/fu now` | Ask for a fresh menu for the last finished answer: the way to get suggestions in manual mode, or to ask again. A prompt sent meanwhile discards it; while a menu is still being written it only says so. A row already in the input box keeps its ✓ in the new menu |
+| `/fu ask` | Ask for one to four questions about the last answer instead of next steps: why it holds, when it fails, what was left out. One model call, like `/fu now`. They replace the menu on screen; when the model has no question, that menu stays |
+| `/fu starters` | Show your saved opening prompts. `/fu starters add <text>` or `/fu starters add 2` (row 2 of the menu) saves one, five at most; `/fu starters clear` removes them all. Applies to all sessions |
 | `/fu hide`, `/fu show` | Fold the band into one line, or open it again |
 | `/fu log` | Show or hide the last 3 menus and what happened to each row: ➤ sent, ✎ inserted but changed or not sent, unused (30 are kept) |
 | `/fu off`, `/fu on` | Switch the mod off or on for this session. Off also removes the menu on screen and discards one still being written; `on` does not bring it back. While off, no model call is made and your prompts are not recorded |
@@ -127,8 +138,8 @@ placeholder or a question, are not counted).
 | `/fu lang en\|vi\|auto` | Pin the UI language, or follow your latest prompt (default). Applies to all sessions |
 | `/fu rows 1-5\|auto` | Set the most rows a menu may have, or let the mod decide. Applies to all sessions |
 | `/fu stats`, `/fu tune` | Usage numbers and what the menus cost (the line ends with On. or Off.), and the automatic adjustments they caused |
-| `/fu reset` | Clear the usage statistics, which also clears the automatic adjustments. Row limit, language, manual mode, usage limit, style and dismissed rows are kept |
-| `/fu forget` | Delete every stored menu, history, recent prompt and dismissed row, for all sessions. Statistics and settings are kept |
+| `/fu reset` | Clear the usage statistics, which also clears the automatic adjustments. Row limit, language, manual mode, usage limit, style, starters and dismissed rows are kept |
+| `/fu forget` | Delete every stored menu, kept row, history, recent prompt and dismissed row, for all sessions. Statistics, settings and starters are kept |
 
 Clicking a row, the insert-all line or the folded line does the same as the matching command. Any other argument shows
 the usage line while a menu is shown; without a menu it gets the same reply as `/fu`.
@@ -139,7 +150,7 @@ on screen; `/fu off` avoids it.
 
 Vietnamese aliases: `tắt` (off), `bật` (on), `ẩn` (hide), `hiện` (show), `lịch sử` (log), `thống kê` (stats),
 `điều chỉnh` (tune), `dòng N|tự-động` (rows), `ngôn-ngữ` (lang), `quên` (forget), `tất cả` (all), `bỏ` (no),
-`ngay` (now), `hạn-mức` (limit), `thủ-công` (manual), `tự-động` (auto), `kiểu` (style). A ✓ on a row means its
+`ngay` (now), `hỏi` (ask), `rồi` (then), `mở-đầu` (starters; `thêm` for add), `hạn-mức` (limit), `thủ-công` (manual), `tự-động` (auto), `kiểu` (style). A ✓ on a row means its
 text is in the input box now: it goes away as soon as you clear the box or edit that text out, and after a resume or
 reload the marks are checked against the box again. Usage is counted only once per row per menu, even if you clear,
 reinsert or restore it. Saved menus from older versions use their saved check marks to seed this count.
@@ -156,24 +167,24 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
 - if at least 15 picks were made and at least 85% of them were rows 1-2, menus are capped at 3 rows. Setting
   `/fu rows N` replaces this cap and takes effect even before 20 suggestions have been shown.
 
-**verify** and **answer** are never hidden. `/fu tune` explains what is active.
+**verify** and **answer** are never hidden. Questions from `/fu ask`, starters and kept rows do not feed these rules. `/fu tune` explains what is active.
 
 ## Privacy and cost
 
 - Everything stays on your machine, in Claude Code's plugin store (`~/.claude/plugins/store/`, JSON files named
   `followup-suggest_*.json`; installing from the marketplace and loading with `--plugin-dir` use different files, so
   statistics and settings do not carry over between the two). Nothing is sent anywhere except the model calls below.
-- Per session the store keeps the current menu, the last 30 menus, and up to 4 recent prompts (at most 4000 characters
+- Per session the store keeps the current menu, the kept rows, the last 30 menus, and up to 4 recent prompts (at most 4000 characters
   in total, used to respect what you forbade). Oversized requests retain their first/last 1100 characters and up to 1600
   characters of detected constraint clauses. If these clauses overflow or cannot be represented by the local verb
   guard, the mod stays silent while that incomplete context remains in recent history, including after resume.
   The entire retained latest request anchors both the fork and fallback; constraint detection is heuristic, not a
   general natural-language permission system. Sessions are kept for 30 days, at most 100 of them. Usage statistics,
-  the row limit, language, manual mode, usage limit, style and the last 10 dismissed rows have no time limit. `/fu forget` deletes
+  the row limit, language, manual mode, usage limit, style, starters and the last 10 dismissed rows have no time limit. `/fu forget` deletes
   the per-session data and the dismissed rows, and invalidates pending menu work in the current session; it does not
   stop another already-running session from recording new data.
 - Each answer of 60 characters or more costs one extra model call (a cached fork of your session), or two when the fork
-  fails and Haiku is asked instead; in manual mode only `/fu now` makes that call. The call is made before the filters,
+  fails and Haiku is asked instead; in manual mode only `/fu now` makes that call. `/fu ask` is one more call each time you use it. The call is made before the filters,
   so a menu that ends up empty still costs it. The style text and the dismissed rows are sent with every call.
   `/fu stats` shows the cost as the model reports it: how many menus came from the fork and from Haiku, the fork's
   average time and output tokens, and the share of its input read from the prompt cache.

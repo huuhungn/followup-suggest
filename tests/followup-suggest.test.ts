@@ -15,6 +15,7 @@ type Seen = {
   forkCut?: (signal: AbortSignal) => Promise<void>
   rateLimits?: Array<{ kind: string; percentUsed: number; resetsAt?: string }>; toasts?: string[]
   versions?: Record<string, number>; beforeSet?: (key: string) => void
+  sid?: string; messages?: unknown[]
 }
 
 // Stubs answer in Claude Code's place, in the shape the test kit asks for per event.
@@ -50,7 +51,8 @@ function stubs(on: any, forkText: string | null, haikuText: string | null, seen:
   on('session.usage', () => ({ value: { startedAt: 1, context: { usedTokens: 1 }, rateLimits: seen.rateLimits ?? [] } }))
   on('ui.toast', (_api: unknown, e: { text: string }) => { (seen.toasts ??= []).push(e.text); return { value: undefined } })
   on('ui.render', (api: any, e: any) => api.ui.resolve(e).Text({ children: ['base'] }))
-  on('session.id', () => ({ value: 'test-session' }))
+  on('session.id', () => ({ value: seen.sid ?? 'test-session' }))
+  on('session.messages', () => ({ value: seen.messages ?? [] }))
   on('command.list', async () => {
     if (seen.commandsGate) await seen.commandsGate()
     return { value: seen.commands ?? [] }
@@ -3145,4 +3147,299 @@ test('without an input box to fill, the text goes to the clipboard of the surfac
     expect(refused.outcome).toBe('refused')
     expect(refused.copies).toEqual([])
   }
+})
+
+const fu = ($: any, args: string) => $.command.run({ command: 'fu', args })
+const answered = ($: any) => $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+const send = async ($: any, text: string) => {
+  await $.prompt.submit({ text })
+  await $.turn.start({ turnId: 't', text })
+}
+
+test('/clear starts the next conversation without the old band, answer, prompts or history', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  on('session.end', (_api: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
+  await start($)
+  await send($, 'Sửa hàm parse, đừng push gì cả')
+  await answered($)
+  await fu($, 'then 3')
+  await allSaved($)
+  const old = seen.store['band:test-session'] as any
+  await $.session.end({ reason: 'clear', sessionId: 'test-session', resume: { id: 'test-session' } })
+  expect(await band($)).not.toContain('Xem diff') // drawn before the new id is there
+  seen.sid = 'second'
+  expect(await band($)).not.toContain('Xem diff')
+  expect((await fu($, 'now')).text).toContain('chưa có câu trả lời nào')
+  expect((await fu($, 'log')).text).toContain('chưa có gợi ý nào được lưu')
+  expect(seen.forkCalls).toBe(1)
+  await send($, 'Việc mới')
+  await answered($)
+  expect(seen.forkPrompt).not.toContain('Already on the menu')
+  await allSaved($)
+  expect((seen.store['band:second'] as any).recentUser).toEqual(['Việc mới'])
+  expect(seen.store['band:test-session']).toEqual(old) // the cleared conversation can still be resumed with its menu
+})
+
+test('/resume inside the process loads the band of the conversation it opens', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  on('session.end', (_api: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
+  seen.store['band:other'] = { at: Date.now(), menuAt: Date.now(), last: [{ tag: 'NEXT', text: 'Mở lại việc cũ' }], used: [], enabled: true, recentUser: [], history: [] }
+  await start($)
+  await answered($)
+  await $.session.end({ reason: 'resume', sessionId: 'test-session', resume: { id: 'test-session' } })
+  seen.sid = 'other'
+  const b = await band($)
+  expect(b).toContain('Mở lại việc cũ')
+  expect(b).not.toContain('Xem diff')
+})
+
+test('/fu ask asks for questions about the last answer and shows them as such', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'ASK [Lý do chọn]: Vì sao không chạy test ngay sau khi sửa?\nNEXT: Hàm parse xử lý file rỗng thế nào?', null, seen)
+  await start($)
+  await fu($, 'manual')
+  await answered($)
+  expect((await fu($, 'ask')).text).toBeFalsy()
+  expect(seen.forkPrompt).toContain('each as  ASK [label]: question')
+  expect(seen.forkPrompt).not.toContain('TAG is one of')
+  const b = await band($)
+  expect(b).toContain('[hỏi thêm] ★ Vì sao không chạy test')
+  expect(b).toContain('[hỏi thêm] Hàm parse xử lý file rỗng')
+  await fu($, '2')
+  expect(seen.draft).toBe('Hàm parse xử lý file rỗng thế nào?')
+  await allSaved($)
+  const stats = seen.store['stats'] as any
+  expect(stats.shown).toEqual({ ASK: 2 })
+  expect(stats.used).toEqual({ ASK: 1 })
+  expect(stats.pos).toBeUndefined() // the row cap learns from ordinary menus only
+})
+
+test('/fu ask without a question to ask says so, keeps the band and does not count as a silent turn', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NONE', null, seen)
+  seen.store['band:test-session'] = { at: Date.now(), menuAt: Date.now(), last: [{ tag: 'NEXT', text: 'Viết phần hai' }], used: [], enabled: true, recentUser: [], history: [] }
+  await start($)
+  await fu($, 'manual')
+  await answered($)
+  expect((await fu($, 'hỏi')).text).toContain('model chọn im lặng')
+  expect(await band($)).toContain('Viết phần hai')
+  await allSaved($)
+  expect((seen.store['stats'] as any).silent).toBeUndefined()
+})
+
+test('/fu then 1 3 fills row 1 now and row 3 leads the band after the next answer, until it is sent', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await answered($)
+  expect((await fu($, 'then 1 3')).text).toBeFalsy()
+  expect(seen.draft).toBe('Chạy lại toàn bộ test của thay đổi này')
+  expect(await band($)).toContain('[bàn giao] ↪ Chuẩn bị mô tả PR')
+  await send($, seen.draft)
+  seen.draft = ''
+  expect(await band($)).not.toContain('Chuẩn bị mô tả PR')
+  await answered($)
+  expect(seen.forkPrompt).toContain('Already on the menu, never output these again, reworded or not: "Chuẩn bị mô tả PR cho nhánh hiện tại"')
+  const b = await band($)
+  expect(b.indexOf('↪ Chuẩn bị mô tả PR')).toBeLessThan(b.indexOf('★ Chạy lại toàn bộ test'))
+  expect(b.split('"label":"  [bàn giao]').length).toBe(2) // the model wrote it again: shown once
+  await fu($, '1')
+  expect(seen.draft).toBe('Chuẩn bị mô tả PR cho nhánh hiện tại')
+  await send($, seen.draft)
+  seen.draft = ''
+  await answered($)
+  expect(await band($)).not.toContain('↪')
+  await allSaved($)
+  const stats = seen.store['stats'] as any
+  expect(stats.shown.HANDOFF).toBe(2) // menus 1 and 3; the kept row was not counted again in menu 2
+  expect(stats.pos).toEqual({ 0: 1 })
+})
+
+test('kept rows come back without a model call, after a short answer and in manual mode', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await answered($)
+  await fu($, 'then 3')
+  expect(seen.draft).toBe('')
+  await fu($, 'manual')
+  await send($, 'Việc khác')
+  await $.turn.complete({ answer: 'Xong.', durationMs: 1000 })
+  expect(await band($)).toContain('↪ Chuẩn bị mô tả PR')
+  expect(seen.forkCalls).toBe(1)
+  await fu($, 'then off')
+  expect(await band($)).not.toContain('↪')
+  await send($, 'Việc nữa')
+  await answered($)
+  expect(await band($)).not.toContain('Chuẩn bị mô tả PR')
+})
+
+test('kept rows survive a reload, and /fu no drops them', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NONE', null, seen)
+  const row = { tag: 'NEXT', text: 'Viết phần hai', held: true }
+  seen.store['band:test-session'] = { at: Date.now(), menuAt: 0, last: [], held: [row, { tag: 'BAD', text: 'x', held: true }], used: [], enabled: true, recentUser: [], history: [] }
+  await start($)
+  await answered($)
+  expect(await band($)).toContain('↪ Viết phần hai')
+  await fu($, 'no 1')
+  await send($, 'Tiếp')
+  await answered($)
+  expect(await band($)).not.toContain('Viết phần hai')
+  await allSaved($)
+  expect((seen.store['band:test-session'] as any).held).toEqual([])
+})
+
+for (const drop of ['off', 'forget']) test('/fu ' + drop + ' drops the kept rows', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await answered($)
+  await fu($, 'then 2')
+  await fu($, drop)
+  await fu($, 'on')
+  await fu($, 'manual')
+  await send($, 'Tiếp')
+  await answered($)
+  expect(await band($)).not.toContain('Xem diff')
+})
+
+test('/fu then with a number that names no row explains itself and keeps nothing', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await answered($)
+  for (const args of ['then', 'then 1 9', 'then 1 x', 'then 1-3']) expect((await fu($, args)).text).toContain('Chưa giữ dòng nào')
+  expect(seen.fills).toEqual([])
+  seen.fillRefused = true
+  await fu($, 'then 1 3')
+  expect(await band($)).not.toContain('↪') // row 1 did not get in, so nothing is kept for after it
+})
+
+test('starters: saved by text or row number, shown only in a conversation without messages, never counted', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  on('session.end', (_api: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
+  await start($)
+  expect((await fu($, 'starters')).text).toContain('dùng /fu starters add')
+  expect((await fu($, 'starters add Đọc AGENTS.md rồi tóm tắt việc đang dở')).text).toContain('đã lưu')
+  await answered($)
+  await fu($, 'starters add 2')
+  expect((await fu($, 'starters add Sửa [tên file]')).text).toContain('không dùng làm câu mở đầu')
+  expect(seen.store['starters']).toEqual(['Đọc AGENTS.md rồi tóm tắt việc đang dở', 'Xem diff của file cấu hình'])
+  await $.session.end({ reason: 'clear', sessionId: 'test-session', resume: { id: 'test-session' } })
+  seen.sid = 'second'
+  seen.messages = [{ role: 'user', text: '<command-name>/clear</command-name>' }]
+  const b = await band($)
+  expect(b).toContain('Câu mở đầu của bạn')
+  expect(b).toContain('[mở đầu] Đọc AGENTS.md')
+  await fu($, '1')
+  expect(seen.draft).toBe('Đọc AGENTS.md rồi tóm tắt việc đang dở')
+  await allSaved($)
+  expect((seen.store['stats'] as any).used).toBeUndefined()
+  await $.session.end({ reason: 'resume', sessionId: 'second', resume: { id: 'second' } })
+  seen.sid = 'third'
+  seen.messages = [{ role: 'user', text: 'x' }, { role: 'assistant', text: 'y' }]
+  expect(await band($)).not.toContain('mở đầu')
+  await fu($, 'starters')
+  expect((await fu($, 'no 1')).text).toContain('đã xóa câu mở đầu')
+  expect(seen.store['starters']).toEqual(['Xem diff của file cấu hình'])
+  expect(seen.store['avoid']).toBeUndefined()
+})
+
+test('starters: five at most, and /fu starters clear removes them all', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  seen.store['starters'] = ['Việc a', 'Việc b', 'Việc c', 'Việc d', 'Việc e']
+  await start($)
+  expect((await fu($, 'starters add Việc g')).text).toContain('đã có đủ 5')
+  expect(await band($)).toContain('Việc e')
+  await fu($, 'starters clear')
+  expect(seen.store['starters']).toBeUndefined()
+  expect(await band($)).not.toContain('Việc a')
+})
+
+test('a prompt sent while the usage limit is read discards the pause and its toast', async ($, on) => {
+  const seen = fresh()
+  let open = () => {}
+  let reached = () => {}
+  const atLimit = new Promise<void>((resolve) => { reached = resolve })
+  const gate = new Promise<void>((resolve) => { open = resolve })
+  stubs(on, THREE, null, seen)
+  seen.rateLimits = [{ kind: 'five_hour', percentUsed: 97 }]
+  seen.storeGetGate = async (key) => { if (key === 'limit') { reached(); await gate } }
+  await start($)
+  const done = answered($)
+  await atLimit
+  await $.prompt.submit({ text: 'Việc mới' })
+  open()
+  await done
+  expect(seen.toasts ?? []).toEqual([])
+  expect(seen.forkCalls).toBe(0)
+})
+
+test('at most four rows are kept, each once', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  seen.store['starters'] = ['Việc a', 'Việc b', 'Việc c', 'Việc d', 'Việc e']
+  await start($)
+  expect(await band($)).toContain('Việc e')
+  await fu($, 'then 1')
+  await fu($, 'starters')
+  await fu($, 'then 1')
+  expect((await fu($, 'then all')).text).toContain('tối đa 4') // that would be five with the one kept before
+  expect(seen.fills).toEqual([])
+  expect((await fu($, 'then 1 2 3 4')).text).toBeFalsy()
+  await fu($, 'starters')
+  expect((await fu($, 'then 5 1')).text).toBeFalsy() // both are kept already
+  seen.draft = ''
+  await send($, 'Bắt đầu')
+  await answered($)
+  let b = await band($)
+  expect(b.split('↪').length).toBe(1 + 2 * 4) // each row is in the tree twice: its label and its children
+  expect(b).toContain('"hotkey":"5"')
+  expect(b).not.toContain('"hotkey":"6"')
+  expect((await fu($, 'then 5')).text).toContain('tối đa 4')
+  expect((await fu($, 'no 1')).text).toContain('không giữ nữa: Việc a')
+  expect((seen.store['starters'] as any).length).toBe(5) // dropping a kept starter does not delete it
+})
+
+test('a kept row is counted once however often it is taken, and a menu it leads says nothing about row order', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: Xem diff của file cấu hình', null, seen)
+  seen.store['band:test-session'] = { at: Date.now(), menuAt: 0, last: [], held: [{ tag: 'HANDOFF', text: 'Viết phần hai', held: true }], used: [], enabled: true, recentUser: [], history: [] }
+  await start($)
+  await answered($)
+  await fu($, 'all')
+  seen.draft = ''
+  await fu($, 'then 2') // taken before it is kept
+  await send($, 'Việc khác')
+  await answered($)
+  await fu($, 'all')
+  await allSaved($)
+  expect((seen.store['stats'] as any).used).toEqual({ HANDOFF: 1, NEXT: 1 })
+  expect((seen.store['stats'] as any).pos).toBeUndefined()
+})
+
+test('/fu no removes the row it was asked to, even when a new menu lands while it is saved', async ($, on) => {
+  const seen = fresh()
+  let open = () => {}
+  let reached = () => {}
+  const saving = new Promise<void>((resolve) => { reached = resolve })
+  const gate = new Promise<void>((resolve) => { open = resolve })
+  stubs(on, THREE, null, seen)
+  seen.store['band:test-session'] = { at: Date.now(), menuAt: Date.now(), last: [{ tag: 'NEXT', text: 'Viết phần hai' }], used: [], enabled: true, recentUser: [], history: [] }
+  await start($)
+  await band($)
+  seen.storeSetGate = async (key) => { if (key === 'avoid') { reached(); await gate } }
+  const no = fu($, 'no 1')
+  await saving
+  await answered($)
+  open()
+  await no
+  const b = await band($)
+  expect(b).toContain('Chạy lại toàn bộ test')
+  expect(b).not.toContain('Viết phần hai')
 })

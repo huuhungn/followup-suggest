@@ -31,13 +31,28 @@ const RULES = [
   "naming the exact object (write the full absolute path of any file from this conversation, never a bare name or a partial path); no placeholders, ellipses, quotes, backticks, brackets or URLs with a scheme. Phrase them independently so several can be sent together.",
 ].join("\n")
 
+// `/fu ask`: questions about the last answer instead of next steps. Only on request, so a finished explanation stays quiet.
+const ASK_RULES = [
+  "You are NOT continuing the task. Reply ONLY with question lines for the user's menu, or exactly: NONE",
+  "The user wants to understand your last answer better. Output 1 to 4 lines, best first, each as  ASK [label]: question",
+  "Every line is a question the user asks you, in the user's voice, about something your last answer said or silently assumed: why it holds, when it fails, what it costs, what was left out, how it applies to their case.",
+  "Prefer the question whose answer would most change what the user decides or believes. Never ask what the answer already says, and never ask for what only the user can know.",
+  "Answering must take only explaining or reading: never ask for a change, a run, a deploy or any other action. Respect everything the user forbade, limited or postponed.",
+  "label names the topic in 2 to 5 words, at most 32 characters, in the question's language. It is only shown beside the question and never sent.",
+  "Each question: in the language of the user's latest request (with full diacritics where the language has them), at most 140 characters not counting file paths, complete and sendable verbatim,",
+  "naming the exact thing it asks about (the full absolute path of any file); no placeholders, ellipses, quotes, backticks, brackets or URLs with a scheme. Phrase them independently so several can be sent together.",
+].join("\n")
+
 const MIN_ANSWER_CHARS = 60
 const MAX_INPUT_CHARS = 3500
 const MAX_ITEMS = 5
 const FORK_TIMEOUT_MS = 60000
 const MAX_STYLE_CHARS = 300
 const MAX_AVOID = 10 // dismissed rows the model is told to avoid; each one rides along in every later model call
-const TAGS = { VERIFY: true, NEXT: true, HANDOFF: true, INPUT: true }
+const MAX_STARTERS = MAX_ITEMS // each needs a digit key
+const MAX_HELD = MAX_ITEMS - 1 // a new menu always has room for one row of its own
+// START marks one of the user's own opening prompts (/fu starters); it is never written by the model nor counted.
+const TAGS = { VERIFY: true, NEXT: true, HANDOFF: true, INPUT: true, ASK: true }
 
 // ---- UI language (2.0) -------------------------------------------------------------------------------------------
 // Every user-facing string, in English and Vietnamese. `/fu lang en|vi` pins one; `auto` (the default) follows the
@@ -46,9 +61,10 @@ const TAGS = { VERIFY: true, NEXT: true, HANDOFF: true, INPUT: true }
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many)
 export const STRINGS = {
   en: {
-    tags: { VERIFY: "verify", NEXT: "next", HANDOFF: "handoff", INPUT: "answer" },
+    tags: { VERIFY: "verify", NEXT: "next", HANDOFF: "handoff", INPUT: "answer", ASK: "question", START: "starter" },
     header: "↳ Suggested next — click a row to add it to the input box (several = do them together)",
     headerRestored: (age) => "↳ Suggestions from last time, " + age + " — click a row to add it to the input box",
+    headerStarters: "↳ Your starters — click a row to add it to the input box · /fu no 1 removes one",
     headerAllDone: (n) => (n === 1 ? "↳ The suggestion is" : "↳ All " + n + " suggestions are") + " in the input box · /fu off to switch off",
     folded: (n) => "↳ Suggestions hidden (" + n + ") — click to show · /fu show · /fu off to switch off",
     toastCollapsed: (n) => plural(n, "suggestion", "suggestions") + " ready (the band is collapsed)",
@@ -73,7 +89,7 @@ export const STRINGS = {
     rowsSet: (n) => "at most " + plural(n, "row", "rows") + " per menu from the next answer (/fu rows auto to undo).",
     reset: "statistics and automatic adjustments cleared.",
     noSuggestions: "no suggestions yet.",
-    usage: (n, hidden) => "use /fu 1, /fu 2 3, /fu all, /fu no 2, /fu hide, /fu show, /fu now, /fu limit 90, /fu off or /fu stats (" + plural(n, "suggestion", "suggestions") + " now" + (hidden ? ", hidden" : "") + ").",
+    usage: (n, hidden) => "use /fu 1, /fu 2 3, /fu all, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu limit 90, /fu off or /fu stats (" + plural(n, "suggestion", "suggestions") + " now" + (hidden ? ", hidden" : "") + ").",
     langSet: { en: "UI language: English.", vi: "UI language: Vietnamese (tiếng Việt).", auto: "UI language: automatic (follows your latest prompt)." },
     langHelp: (now) => "use /fu lang en, /fu lang vi or /fu lang auto. Now: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "shown " + shown + " suggestions, you used " + taken + " (" + pct + "%), silent in " + silent + " turns. By type (used/shown): " + byTag + ". "
@@ -111,6 +127,17 @@ export const STRINGS = {
     noFailed: "could not save that (the store is busy); the rows are still there, try again.",
     noCleared: "forgot the dismissed suggestions.",
     noHelp: (n, count) => "use /fu no 2 or /fu no 1 3 to remove rows and keep them out of later menus, /fu no clear to forget them (" + plural(n, "row", "rows") + " on screen, " + count + " remembered).",
+    thenHelp: (kept) => "use /fu then 1 3 to add row 1 now and get row 3 back after the next answer, /fu then 3 to only keep row 3, /fu then off to drop kept rows. "
+      + (kept.length ? "Kept: " + kept.join(" · ") : "Nothing is kept."),
+    thenFull: (max) => "at most " + max + " rows can be kept (/fu then off drops them all, /fu no 2 drops one).",
+    thenDropped: (texts) => "no longer kept: " + texts.join(" · "),
+    thenOff: "kept rows dropped.",
+    startersHelp: "use /fu starters add <text>, or /fu starters add 2 for row 2 of the menu, to save an opening prompt; saved ones show up in every new conversation. /fu starters lists them, /fu starters clear removes them all.",
+    startersBad: "that cannot be a starter: it needs to be one complete prompt of at most 160 characters, without placeholders or an ellipsis.",
+    startersFull: (max) => "you already have " + max + " starters; remove one first (/fu starters, then /fu no 2).",
+    startersAdded: (text) => "starter saved: " + text + " (/fu starters shows them).",
+    startersRemoved: (texts) => "starter removed: " + texts.join(" · "),
+    startersCleared: "all starters removed.",
     manualOn: "manual mode: no model call after an answer; type /fu now when you want suggestions (/fu auto to switch back).",
     manualOff: "automatic mode: suggestions appear after each answer again.",
     manualNote: "Manual mode (/fu now). ",
@@ -127,14 +154,15 @@ export const STRINGS = {
       queued: "a prompt you had typed was waiting to be sent",
       context: "a recent request is too long for the mod to keep track of everything it rules out",
       failed: "the model call for it failed",
-      silent: "the model had nothing worth suggesting",
+      silent: "the model had nothing worth suggesting (/fu ask gets questions to dig deeper)",
       filtered: "the checks removed every row",
     },
   },
   vi: {
-    tags: { VERIFY: "kiểm chứng", NEXT: "bước tiếp", HANDOFF: "bàn giao", INPUT: "trả lời" },
+    tags: { VERIFY: "kiểm chứng", NEXT: "bước tiếp", HANDOFF: "bàn giao", INPUT: "trả lời", ASK: "hỏi thêm", START: "mở đầu" },
     header: "↳ Gợi ý tiếp theo — bấm dòng để thêm vào ô nhập (nhiều dòng = làm cùng lúc)",
     headerRestored: (age) => "↳ Gợi ý từ lần trước, " + age + " — bấm dòng để thêm vào ô nhập",
+    headerStarters: "↳ Câu mở đầu của bạn — bấm dòng để thêm vào ô nhập · /fu no 1 để xóa một câu",
     headerAllDone: (n) => "↳ Đã thêm hết " + n + " gợi ý vào ô nhập · /fu off tắt hẳn",
     folded: (n) => "↳ Gợi ý đang ẩn (" + n + ") — bấm để hiện lại · /fu show · /fu off để tắt hẳn",
     toastCollapsed: (n) => n + " gợi ý mới (khung gợi ý đang thu gọn)",
@@ -159,7 +187,7 @@ export const STRINGS = {
     rowsSet: (n) => "mỗi lượt tối đa " + n + " dòng gợi ý, từ câu trả lời tiếp theo (/fu rows auto để trả về tự động).",
     reset: "đã xóa thống kê và mọi điều chỉnh tự động.",
     noSuggestions: "chưa có gợi ý nào.",
-    usage: (n, hidden) => "dùng /fu 1, /fu 2 3, /fu all, /fu no 2, /fu hide, /fu show, /fu now, /fu limit 90, /fu off hoặc /fu stats (hiện có " + n + " gợi ý" + (hidden ? ", đang ẩn" : "") + ").",
+    usage: (n, hidden) => "dùng /fu 1, /fu 2 3, /fu all, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu limit 90, /fu off hoặc /fu stats (hiện có " + n + " gợi ý" + (hidden ? ", đang ẩn" : "") + ").",
     langSet: { en: "ngôn ngữ giao diện: tiếng Anh (English).", vi: "ngôn ngữ giao diện: tiếng Việt.", auto: "ngôn ngữ giao diện: tự động (theo prompt mới nhất của bạn)." },
     langHelp: (now) => "dùng /fu lang en, /fu lang vi hoặc /fu lang auto. Hiện: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "đã hiện " + shown + " gợi ý, bạn dùng " + taken + " (" + pct + "%), im lặng " + silent + " lượt. Theo loại (dùng/hiện): " + byTag + ". "
@@ -197,6 +225,17 @@ export const STRINGS = {
     noFailed: "chưa lưu được (kho lưu đang bận); các dòng vẫn còn, bạn thử lại nhé.",
     noCleared: "đã quên các gợi ý bị bỏ.",
     noHelp: (n, count) => "dùng /fu no 2 hoặc /fu no 1 3 để bỏ dòng và tránh nó ở các lượt sau, /fu no clear để quên danh sách (đang hiện " + n + " dòng, đã nhớ " + count + ").",
+    thenHelp: (kept) => "dùng /fu then 1 3 để thêm dòng 1 ngay và nhận lại dòng 3 sau câu trả lời tới, /fu then 3 để chỉ giữ dòng 3, /fu then off để bỏ các dòng đang giữ. "
+      + (kept.length ? "Đang giữ: " + kept.join(" · ") : "Chưa giữ dòng nào."),
+    thenFull: (max) => "chỉ giữ được tối đa " + max + " dòng (/fu then off để bỏ hết, /fu no 2 để bỏ một dòng).",
+    thenDropped: (texts) => "không giữ nữa: " + texts.join(" · "),
+    thenOff: "đã bỏ các dòng đang giữ.",
+    startersHelp: "dùng /fu starters add <câu>, hoặc /fu starters add 2 cho dòng 2 của gợi ý, để lưu một câu mở đầu; câu đã lưu hiện ở mỗi cuộc trò chuyện mới. /fu starters để xem, /fu starters clear để xóa hết.",
+    startersBad: "câu này không dùng làm câu mở đầu được: cần một prompt trọn vẹn tối đa 160 ký tự, không có chỗ trống cần điền hay dấu ba chấm.",
+    startersFull: (max) => "đã có đủ " + max + " câu mở đầu; hãy xóa bớt một câu (/fu starters, rồi /fu no 2).",
+    startersAdded: (text) => "đã lưu câu mở đầu: " + text + " (/fu starters để xem).",
+    startersRemoved: (texts) => "đã xóa câu mở đầu: " + texts.join(" · "),
+    startersCleared: "đã xóa mọi câu mở đầu.",
     manualOn: "chế độ thủ công: không gọi model sau mỗi câu trả lời; gõ /fu now khi cần gợi ý (/fu auto để trở lại tự động).",
     manualOff: "chế độ tự động: gợi ý lại hiện sau mỗi câu trả lời.",
     manualNote: "Chế độ thủ công (/fu now). ",
@@ -213,7 +252,7 @@ export const STRINGS = {
       queued: "prompt bạn gõ sẵn đang chờ gửi",
       context: "một yêu cầu gần đây quá dài để mod theo dõi hết những điều bạn cấm",
       failed: "lượt gọi model để lấy gợi ý bị lỗi",
-      silent: "model không thấy có gì đáng gợi ý",
+      silent: "model không thấy có gì đáng gợi ý (/fu ask để lấy câu hỏi đào sâu)",
       filtered: "bộ lọc đã bỏ hết các dòng",
     },
   },
@@ -240,7 +279,7 @@ const L = () => STRINGS[currentLang()]
 // is shown with a ⚠ mark rather than dropped, so a step the user did ask for stays one click away. A click only drafts
 // text; Claude Code's permission prompts still apply when it runs.
 // Theme keys, not fixed colours: yellow and cyan text was close to unreadable on a light terminal.
-const TAG_COLORS = { VERIFY: "success", NEXT: "ide", HANDOFF: "merged", INPUT: "warning" }
+const TAG_COLORS = { VERIFY: "success", NEXT: "ide", HANDOFF: "merged", INPUT: "warning", ASK: "suggestion", START: "suggestion" }
 const DANGEROUS = new RegExp([
   "--force", "force[- ]?push", "push\\s+(-f|--force)", "reset\\s+--hard", "rm\\s+-rf", "drop\\s+(database|table|schema)",
   "\\btruncate\\b", "\\bformat\\s+[a-z]:", "\\bdel\\s+/[sq]", "\\bdeploy\\b.*\\bprod", "\\bprod(uction)?\\b.*\\b(deploy|delete|migrate|push)",
@@ -313,7 +352,7 @@ export function computeTuning(stats, rowsOverride, lang) {
   const shown = s.shown || {}
   const usedByTag = s.used || {}
   const pos = s.pos || {}
-  const total = sumValues(shown)
+  const total = sumValues(shown) - (Number(shown.ASK) || 0) // questions only come on request: they say nothing about menus
   const out = { ready: total >= MIN_SHOWN_TOTAL, hideTags: [], maxItems: MAX_ITEMS, notes: [] }
   const manual = Number(rowsOverride)
   const hasManual = Number.isInteger(manual) && manual >= 1 && manual <= MAX_ITEMS
@@ -754,7 +793,7 @@ function cleanLabel(raw) {
 // sentence, so a placeholder ("INPUT: [your choice] is fine") still drops the row.
 const LABEL = "[*_]*\\[((?:[^\\[\\]]|\\[[^\\[\\]]*\\])*)\\][*_]*\\s*"
 const SEPARATOR = "[:\uff1a|–—-]"
-const TAGGED = new RegExp("^\\s*(?:[-*•]|\\d+[.)])?\\s*[*_]*(VERIFY|NEXT|HANDOFF|INPUT)[*_]*\\s*(?:" + LABEL + SEPARATOR + "?|" + SEPARATOR + ")\\s*(?:\\*{1,2}|_{1,2})?\\s*(.+)$", "i")
+const TAGGED = new RegExp("^\\s*(?:[-*•]|\\d+[.)])?\\s*[*_]*(VERIFY|NEXT|HANDOFF|INPUT|ASK)[*_]*\\s*(?:" + LABEL + SEPARATOR + "?|" + SEPARATOR + ")\\s*(?:\\*{1,2}|_{1,2})?\\s*(.+)$", "i")
 const LATE_LABEL = new RegExp("^" + LABEL + SEPARATOR + "?\\s*(?=[\\p{Lu}/])", "u")
 export function parseLine(line) {
   const m = TAGGED.exec(String(line ?? ""))
@@ -801,6 +840,8 @@ let used = new Set()
 // Also preserves insertion history when the editor clears the box before prompt.submit.
 let counted = new Set()
 let enabled = true
+// Rows kept with /fu then: they lead the band after each finished answer until sent, dismissed or dropped (/fu then off).
+let held = []
 // "Hide" folds the band into one dim line instead of throwing the menu away, so a mis-click is undoable
 // (click the line or /fu show). A new turn replaces the menu anyway, so `collapsed` never outlives it.
 let collapsed = false
@@ -839,6 +880,8 @@ function moveOn() {
 let autoTurn = false // the next turn was started by a notification or another non-typed prompt, not by the user
 // The final answer of the last finished turn, for /fu now. Memory only: a reload or resume starts without it.
 let lastAnswer = ""
+// A /clear or /resume swaps the conversation inside the process, without a session.start: the id that just ended.
+let endedSid = ""
 // Why the last finished turn has no menu: a key of STRINGS[lang].why, with the counts of the filters that emptied it.
 let noMenu = null
 // Prompts the user typed while a turn was running that have not entered it: each will start a turn of its own.
@@ -922,7 +965,7 @@ async function backgroundAgentsBusy($) {
 
 // A record is worth a slot only if resuming the session would show something: a menu, its history, or /fu off.
 const worthKeeping = (rec) => !!rec && typeof rec === "object" && Date.now() - Number(rec.at) < KEEP_MS &&
-  ((Array.isArray(rec.last) && rec.last.length > 0) || (Array.isArray(rec.history) && rec.history.length > 0) || rec.enabled === false)
+  ((Array.isArray(rec.last) && rec.last.length > 0) || (Array.isArray(rec.held) && rec.held.length > 0) || (Array.isArray(rec.history) && rec.history.length > 0) || rec.enabled === false)
 
 // Band writes and forget deletions share one FIFO. An already-dispatched store.set cannot
 // be cancelled by a check; deletion must run after it, before newer valid writes.
@@ -936,13 +979,13 @@ let pruned = false
 function persist($) {
   const mine = forgets
   const turn = ++saves
-  const saved = { at: Date.now(), menuAt, last, used: [...used], counted: [...counted], enabled, collapsed, recentUser: [...recentUser], history: [...history] }
+  const own = sid // a /clear while this save waits must not send it to the next conversation
+  const saved = { at: Date.now(), menuAt, last, held, used: [...used], counted: [...counted], enabled, collapsed, recentUser: [...recentUser], history: [...history] }
   const pending = stateWrites.then(async () => {
     try {
-      if (turn !== saves || forgets !== mine || !await attended($) || forgets !== mine) return
-      if (!sid) sid = String(await $.session.id())
+      if ((turn !== saves && own === sid) || forgets !== mine || !await attended($) || forgets !== mine) return
+      const key = "band:" + (own || String(await $.session.id()))
       if (forgets !== mine) return
-      const key = "band:" + sid
       await $.store.set(key, saved)
       const readIndex = async () => (await $.store.get("bands")) || []
       const index = await readIndex()
@@ -994,6 +1037,45 @@ async function syncMarks($, text) {
   await redraw($)
 }
 
+// Everything that belongs to one conversation, for /fu forget and for a /clear or /resume.
+function resetConversation() {
+  moveOn()
+  last = []
+  held = []
+  used = new Set()
+  counted = new Set()
+  collapsed = false
+  history = []
+  recentUser = []
+  turnChecks = []
+  lastAnswer = ""
+  noMenu = null
+  menuAt = 0
+  restored = false
+  logOpen = false
+}
+
+// The user's own opening prompts, shown in a conversation that has no message yet.
+const cleanStarters = (list) => Array.isArray(list) ? [...new Set(list.filter((t) => typeof t === "string").map(cleanLine).filter(Boolean))].slice(0, MAX_STARTERS) : []
+async function loadStarters($) {
+  try { return cleanStarters(await $.store.get("starters")) } catch (err) { return [] }
+}
+function putStarters(texts, draft) {
+  last = texts.map((text) => ({ tag: "START", text }))
+  used = new Set(last.flatMap((it, i) => (inDraft(draft, it) ? [i] : [])))
+  counted = new Set(used)
+  collapsed = false
+  restored = false
+}
+
+// A row read back from the store, cleaned like fresh model output (the store is a file on disk), or null.
+function savedRow(it) {
+  const text = it && Object.hasOwn(TAG_COLORS, it.tag) && typeof it.text === "string" ? cleanLine(it.text) : ""
+  if (!text) return null
+  const label = typeof it.label === "string" ? cleanLabel(it.label) : ""
+  return { tag: it.tag, text, ...(label ? { label } : {}), ...(it.held === true ? { held: true } : {}) }
+}
+
 const ensureLoaded = ($) => (firstLoad ??= load($))
 async function load($) {
   const mine = epoch
@@ -1004,9 +1086,16 @@ async function load($) {
     if (seenLang === "en" || seenLang === "vi") lastLang = seenLang
   } catch (err) { /* defaults: auto, English */ }
   try {
-    sid = String(await $.session.id())
+    const id = String(await $.session.id())
+    if (epoch !== mine) return
+    if (id === endedSid) { // drawn while a /clear is under way: load once the new conversation has its id
+      firstLoad = null
+      return
+    }
+    sid = id
     const saved = await $.store.get("band:" + sid)
-    if (epoch !== mine || !saved || typeof saved !== "object") return
+    if (epoch !== mine) return
+    if (!saved || typeof saved !== "object") return await openWithStarters($, mine)
     if (Array.isArray(saved.recentUser)) {
       recentUser = []
       for (const t of saved.recentUser.filter((t) => typeof t === "string").slice(-4)) rememberUserText(t)
@@ -1015,16 +1104,15 @@ async function load($) {
     if (Array.isArray(saved.history)) {
       history = saved.history
         .filter((h) => h && Array.isArray(h.items) && Number.isFinite(Number(h.at)))
-        .map((h) => ({ at: Number(h.at), items: h.items.filter((it) => it && TAGS[it.tag] && typeof it.text === "string" && cleanLine(it.text)).map((it) => ({ tag: it.tag, text: cleanLine(it.text), state: ["sent", "inserted", "unused"].includes(it.state) ? it.state : "unused" })) }))
+        .map((h) => ({ at: Number(h.at), items: h.items.filter((it) => it && Object.hasOwn(TAG_COLORS, it.tag) && typeof it.text === "string" && cleanLine(it.text)).map((it) => ({ tag: it.tag, text: cleanLine(it.text), state: ["sent", "inserted", "unused"].includes(it.state) ? it.state : "unused" })) }))
         .filter((h) => h.items.length)
         .slice(-MAX_HISTORY)
     }
+    if (Date.now() - Number(saved.at) < KEEP_MS && Array.isArray(saved.held)) {
+      held = saved.held.map(savedRow).filter((it) => it && it.held).slice(0, MAX_HELD)
+    }
     if (Date.now() - Number(saved.at) < KEEP_MS && Array.isArray(saved.last)) {
-      // The store is a file on disk: clean restored text like fresh model output.
-      last = saved.last.filter((it) => it && TAGS[it.tag] && typeof it.text === "string" && cleanLine(it.text)).map((it) => {
-        const label = typeof it.label === "string" ? cleanLabel(it.label) : ""
-        return { tag: it.tag, text: cleanLine(it.text), ...(label ? { label } : {}) }
-      }).slice(0, MAX_ITEMS)
+      last = saved.last.map(savedRow).filter((it) => it && (it.tag !== "START" || it.held)).slice(0, MAX_ITEMS)
       menuAt = Number(saved.menuAt) || Number(saved.at)
       restored = last.length > 0
       used = new Set((saved.used || []).filter((n) => Number.isInteger(n) && n >= 0 && n < last.length))
@@ -1038,7 +1126,31 @@ async function load($) {
         persist($)
       }
     }
+    if (!last.length) await openWithStarters($, mine)
   } catch (err) { /* start empty */ }
+}
+async function openWithStarters($, mine) {
+  const texts = enabled ? await loadStarters($) : []
+  // Not simply "no message": a /clear leaves its own command as the first one.
+  if (!texts.length || recentUser.length || (await $.session.messages()).some((m) => m.role === "assistant")) return
+  const draft = await draftText($)
+  if (epoch === mine) putStarters(texts, draft)
+}
+
+// The rows kept with /fu then come back once an answer is in, before (and even without) a new menu from the model.
+async function showHeld($) {
+  if (last.length || !held.length || typedAhead > 0) return
+  last = [...held]
+  menuAt = Date.now()
+  restored = false
+  persist($)
+  await redraw($)
+}
+// A kept row is done once it was sent: in full, or edited after it was put into the box from its row.
+function releaseSent(submitted) {
+  const sent = normText(submitted)
+  const picked = new Set([...used].map((i) => last[i]?.text))
+  held = held.filter((it) => !(sent.includes(normText(it.text)) || (picked.has(it.text) && inDraft(sent, it))))
 }
 
 // Move the current menu into the history before it is replaced. `submitted` is the text of the prompt just sent (if
@@ -1051,7 +1163,8 @@ function archiveCurrent(submitted) {
     tag: it.tag,
     text: it.text,
     state: !counted.has(i) ? "unused" : (sub && sub.includes(norm(it.text).slice(0, 40)) ? "sent" : "inserted"),
-  }))
+  })).filter((it, i) => it.state !== "unused" || !(last[i].held || last[i].tag === "START")) // still kept, or always there
+  if (!items.length) return
   history.push({ at: Date.now(), items })
   while (history.length > MAX_HISTORY) history.shift()
 }
@@ -1076,6 +1189,22 @@ async function setCollapsed($, value) {
   persist($)
   await redraw($)
   return true
+}
+
+// Take rows off the band (by identity: a new menu may have landed meanwhile); the check marks of the others move with them.
+async function removeRows($, gone) {
+  const keep = last.map((_, i) => i).filter((i) => !gone.includes(last[i]))
+  const moved = (set) => new Set(keep.flatMap((i, n) => (set.has(i) ? [n] : [])))
+  used = moved(used)
+  counted = moved(counted)
+  last = keep.map((i) => last[i])
+  if (!last.length) {
+    collapsed = false
+    menuAt = 0
+    restored = false
+  }
+  persist($)
+  await redraw($)
 }
 
 // Local usage counters (kept in the plugin's own store): how many suggestions were shown and how many were taken,
@@ -1277,13 +1406,31 @@ async function addIndexes($, indexes, surface) {
     if (outcome === "filled") used.add(i) // a check mark means "in the box"; a copied row stays ready to be copied again
     if (counted.has(i)) continue // already counted when it was first taken
     counted.add(i)
-    counts.push(["used", last[i].tag], ["pos", String(i)])
+    if (last[i].tag === "START" || last[i].isTaken) continue
+    last[i].isTaken = true // a kept row comes back in later menus but was shown, and is counted, once
+    counts.push(["used", last[i].tag])
+    // Self-tuning learns from the order the model chose: not from questions, nor from a menu that kept rows push down.
+    if (!last[0].held && last[i].tag !== "ASK") counts.push(["pos", String(i)])
     if (last[i].text.startsWith("/")) counts.push(["slash", "used"])
   }
   bump($, counts)
   persist($)
   await redraw($)
   return outcome
+}
+
+// Rows picked by number from the keyboard: what the command answers, and whether the text went anywhere.
+async function takeRows($, picked) {
+  const folded = collapsed
+  collapsed = false // picking from the keyboard opens a folded band so the check marks are visible
+  const texts = picked.map((i) => last[i].text)
+  const outcome = await addIndexes($, picked)
+  const isTaken = outcome === "filled" || outcome === "copied"
+  if (!isTaken) collapsed = folded // nothing went in: leave the band as it was
+  // The text is printed after a copy too: a command does not say which of several surfaces it was typed on.
+  if (outcome === "copied" || outcome === "no-box") return { isTaken, reply: { text: [outcome === "copied" ? L().copied : L().noBox, ...texts].join("\n") } }
+  // Empty result: print nothing, so Claude doesn't read the command's output.
+  return { isTaken, reply: {} }
 }
 
 // Does the label say more than the visible part of the prompt? Not when three quarters of its words are there already.
@@ -1348,12 +1495,12 @@ function historyNodes($, Text, Button, lineWhenClosed, cols) {
 // a Haiku call on every turn.
 const FORK_UNAVAILABLE = Symbol("fork unavailable")
 let forkUnavailable = false
-async function askFork($, hint) {
+async function askFork($, rules) {
   const stop = new AbortController()
   let call
   let timer
   try {
-    call = $.model.fork({ prompt: RULES + hint + "\n\nOutput the menu now." }, { signal: stop.signal })
+    call = $.model.fork({ prompt: rules + "\n\nOutput the menu now." }, { signal: stop.signal })
   } catch (err) {
     return FORK_UNAVAILABLE
   }
@@ -1381,7 +1528,8 @@ function track(work) {
 
 // One menu for `answer`: ask the model, filter its lines, then show and store the result. Used after a finished turn
 // and by /fu now. Null when there is nothing to show or say; { text } for a notice or the debug line.
-async function makeMenu($, answer, mine, debug) {
+// `isAsk` (/fu ask) asks for questions about the answer instead of next steps.
+async function makeMenu($, answer, mine, debug, isAsk = false) {
   noMenu = null
   if (recentUser.some((t) => t.includes(INCOMPLETE_CONTEXT))) {
     noMenu = { why: "context" }
@@ -1398,14 +1546,15 @@ async function makeMenu($, answer, mine, debug) {
     : ""
   // The session's skills and slash commands: describe the relevant ones to the model, check every /name afterwards.
   const known = commands ? knownCommandNames(commands) : null
-  const skills = commands ? pickSkills(commands, latest + "\n" + answer.slice(-1500)) : ""
-  const hint = tuningHint(tuning) + anchor + skillsHint(skills) + steeringHint(style, avoid)
+  const skills = commands && !isAsk ? pickSkills(commands, latest + "\n" + answer.slice(-1500)) : ""
+  const kept = held.length ? "\nAlready on the menu, never output these again, reworded or not: " + held.map((it) => JSON.stringify(it.text)).join("; ") : ""
+  const rules = (isAsk ? ASK_RULES : RULES + tuningHint(tuning)) + anchor + skillsHint(skills) + steeringHint(style, avoid) + kept
   if (debug === "1") { try { $.ui.log("followup-suggest: command.list=" + (commands ? commands.length : "unreadable") + " described=" + (skills ? skills.split(String.fromCharCode(10)).length : 0)) } catch (err) { /* debug aid only */ } }
 
   let source = "fork"
   if (epoch !== mine || forkUnavailable) return null
   let started = Date.now()
-  const forked = await askFork($, hint)
+  const forked = await askFork($, rules)
   let callMs = Date.now() - started
   let usage = forked && typeof forked === "object" ? forked.usage : undefined
   // What a call that ran cost, from the usage it reports. It goes into the menu's single statistics write below, or,
@@ -1428,7 +1577,7 @@ async function makeMenu($, answer, mine, debug) {
       try {
         r = await $.model.complete({
           model: "haiku",
-          system: RULES + hint,
+          system: rules,
           prompt: answer.slice(-MAX_INPUT_CHARS),
           maxTokens: 500,
           timeoutMs: 20000,
@@ -1455,7 +1604,7 @@ async function makeMenu($, answer, mine, debug) {
     if (epoch !== mine) return null
 
     // Enforce the adjustments locally too (the model may ignore a hint), then ground the verify rows in real paths.
-    const parsed = parsePrompts(text)
+    const parsed = isAsk ? parsePrompts(text).map((it) => ({ ...it, tag: "ASK" })) : parsePrompts(text)
     let items = parsed
     const dropped = [] // how many rows each filter removed, for /fu stats
     const keep = (filter, kept) => {
@@ -1474,17 +1623,20 @@ async function makeMenu($, answer, mine, debug) {
     // A row already in the box (added from the menu this one replaces, before /fu now) shows as added, not as new.
     const draft = await draftText($)
     if (epoch !== mine) return null
+    const room = Math.min(isAsk ? Number(rowLimit) || MAX_ITEMS : tuning.maxItems, MAX_ITEMS - held.length)
+    const rows = items.filter((it) => !held.some((h) => normText(h.text) === normText(it.text))).slice(0, room)
+    if (!rows.length) noMenu = parsed.length ? { why: "filtered", dropped } : { why: "silent" }
+    if (!rows.length && isAsk) return null // no question to ask is no reason to take the menu on screen away
     // A notification turn kept the previous menu on screen: it goes into the history before the new one replaces it.
     archiveCurrent()
-    last = items.slice(0, tuning.maxItems)
-    if (!last.length) noMenu = parsed.length ? { why: "filtered", dropped } : { why: "silent" }
+    last = [...held, ...rows]
     used = new Set(last.flatMap((item, i) => (inDraft(draft, item) ? [i] : [])))
-    counted = new Set()
+    counted = new Set(used) // a row that is in the box already was counted when it was taken
     collapsed = false
     menuAt = Date.now()
     restored = false
-    const counts = last.length ? last.map((item) => ["shown", item.tag]) : [["silent", "n"]]
-    for (const item of last) if (item.text.startsWith("/")) counts.push(["slash", "shown"])
+    const counts = rows.length ? rows.map((item) => ["shown", item.tag]) : [["silent", "n"]]
+    for (const item of rows) if (item.text.startsWith("/")) counts.push(["slash", "shown"])
     if (skills) counts.push(["slash", "offered"]) // turns in which at least one skill was described to the model
     const spent = cost
     cost = []
@@ -1504,10 +1656,10 @@ async function makeMenu($, answer, mine, debug) {
 
 export function register(on, options) {
   on("session.start", async ($, e, next) => {
-    lastAnswer = "" // a new or cleared conversation has no answer to suggest for yet
+    lastAnswer = ""
     noMenu = null
     try {
-      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all), or no N | now | hide | show | log | off | on | manual | auto | limit | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | no N|clear | now | hide | show | log | off | on | manual | auto | limit N|off | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget]" })
+      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all), or then 1 3 | no N | now | ask | starters | hide | show | log | off | on | manual | auto | limit | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | then 1 3|off | no N|clear | now | ask | starters add text|add N|clear | hide | show | log | off | on | manual | auto | limit N|off | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget]" })
     } catch (err) {
       // A name clash must not stop the rest of session.start.
     }
@@ -1520,19 +1672,8 @@ export function register(on, options) {
       // Start loading settings, but invalidate its band restore and all older model work. A load already under way is
       // invalidated the same way and not waited for: deleting must not hang on it.
       const loading = firstLoad ? null : ensureLoaded($)
-      moveOn()
+      resetConversation()
       forgets += 1
-      last = []
-      used = new Set()
-      counted = new Set()
-      collapsed = false
-      history = []
-      recentUser = []
-      lastAnswer = ""
-      noMenu = null
-      menuAt = 0
-      restored = false
-      logOpen = false
       // Reserve the delete before any await. New-generation persists queue behind it;
       // older writes already in flight finish first and cannot resurrect forgotten data.
       // Only bands are removed: statistics and row/language settings are kept.
@@ -1558,6 +1699,7 @@ export function register(on, options) {
     await ensureLoaded($)
     if (word === "off" || word === "tắt") {
       enabled = false
+      held = []
       moveOn()
       await clear($)
       persist($)
@@ -1648,23 +1790,76 @@ export function register(on, options) {
       const picked = arg ? pickIndexes(arg, last.length) : []
       if (!picked.length) return { text: L().noHelp(last.length, (await loadAvoid($)).length) }
       const gone = picked.map((i) => last[i])
+      // A starter is the user's own text: it leaves the saved list (a kept one only leaves the band), and the model is not told.
+      const starters = gone.filter((it) => it.tag === "START" && !it.held).map((it) => it.text)
+      const avoided = gone.filter((it) => it.tag !== "START").map((it) => it.text)
       try {
-        await updateShared($, "avoid", (now) => [...new Set([...cleanAvoid(now), ...gone.map((it) => it.text)])].slice(-MAX_AVOID))
+        if (starters.length) await updateShared($, "starters", (now) => cleanStarters(now).filter((t) => !starters.includes(t)))
+        if (avoided.length) await updateShared($, "avoid", (now) => [...new Set([...cleanAvoid(now), ...avoided])].slice(-MAX_AVOID))
       } catch (err) { return { text: L().noFailed } }
-      // Drop the rows; the check marks of the rows that stay move with them.
-      const keep = last.map((_, i) => i).filter((i) => !picked.includes(i))
-      const moved = (set) => new Set(keep.flatMap((i, n) => (set.has(i) ? [n] : [])))
-      used = moved(used)
-      counted = moved(counted)
-      last = keep.map((i) => last[i])
-      if (!last.length) {
-        collapsed = false
-        menuAt = 0
-        restored = false
+      const dropped = gone.filter((it) => it.tag === "START" && it.held).map((it) => it.text)
+      held = held.filter((it) => !gone.some((g) => g.text === it.text))
+      await removeRows($, gone)
+      return { text: [avoided.length && L().noDone(avoided), starters.length && L().startersRemoved(starters), dropped.length && L().thenDropped(dropped)].filter(Boolean).join("\n") }
+    }
+    if (/^(then|rồi)(\s|$)/.test(word)) {
+      // Row 1 goes into the box now; the others wait and lead the band after the next answer. Nothing is sent by itself.
+      const arg = word.replace(/^\S+\s*/, "")
+      if (arg === "off" || arg === "tắt") {
+        held = []
+        last = last.map(({ held: _, ...it }) => it)
+        persist($)
+        await redraw($)
+        return { text: L().thenOff }
       }
+      const picked = arg ? pickIndexes(arg, last.length) : []
+      // Unlike /fu 1 9, a number that names no row stops the whole command: the rest would mean something else.
+      const isClear = /^(all|tất cả|tat ca)$/.test(arg) || (/^[\d\s,]+$/.test(arg) && picked.length === arg.split(/[\s,]+/).filter(Boolean).length)
+      if (!picked.length || !isClear) return { text: L().thenHelp(held.map((it) => it.text)) }
+      const later = (picked.length > 1 ? picked.slice(1) : picked).map((i) => last[i]).filter((it) => !held.some((h) => h.text === it.text))
+      if (held.length + later.length > MAX_HELD) return { text: L().thenFull(MAX_HELD) }
+      const { isTaken, reply } = picked.length > 1 ? await takeRows($, picked.slice(0, 1)) : { isTaken: true, reply: {} }
+      if (!isTaken) return reply
+      for (const it of later) it.held = true
+      held.push(...later)
+      collapsed = false
       persist($)
       await redraw($)
-      return { text: L().noDone(gone.map((it) => it.text)) }
+      return reply
+    }
+    if (/^(starters?|mở-đầu)(\s|$)/.test(word)) {
+      const [, verb = "", rest = ""] = /^\S+\s*(\S*)\s*([^]*)$/.exec(String(e.args ?? "").trim()) || []
+      if (["clear", "xóa"].includes(verb.toLowerCase())) {
+        try { await $.store.delete("starters") } catch (err) { /* nothing stored */ }
+        await removeRows($, last.filter((it) => it.tag === "START" && !it.held))
+        return { text: L().startersCleared }
+      }
+      if (["add", "thêm"].includes(verb.toLowerCase())) {
+        const row = /^\d*$/.test(rest) ? last[Number(rest) - 1] : null
+        if (row === undefined) return { text: L().startersHelp }
+        const text = cleanLine(row ? row.text : rest)
+        if (!text) return { text: L().startersBad }
+        let isFull = false
+        try {
+          await updateShared($, "starters", (now) => {
+            const list = cleanStarters(now)
+            isFull = !list.includes(text) && list.length >= MAX_STARTERS
+            return isFull ? list : cleanStarters([...list, text])
+          })
+        } catch (err) { return { text: L().noFailed } }
+        return { text: isFull ? L().startersFull(MAX_STARTERS) : L().startersAdded(text) }
+      }
+      if (!enabled) return { text: L().isOff }
+      const texts = verb ? [] : await loadStarters($)
+      if (!texts.length) return { text: L().startersHelp }
+      const mine = epoch
+      const draft = await draftText($)
+      if (epoch !== mine) return {}
+      moveOn() // a menu still being written must not replace the rows just asked for
+      archiveCurrent()
+      putStarters(texts, draft)
+      await redraw($)
+      return {}
     }
     if (/^(limit|hạn-mức)(\s|$)/.test(word)) {
       const arg = (word.split(/\s+/)[1] || "").replace(/%$/, "")
@@ -1681,8 +1876,9 @@ export function register(on, options) {
       try { await $.store.delete("manual") } catch (err) { /* nothing stored */ }
       return { text: L().manualOff }
     }
-    if (word === "now" || word === "ngay") {
-      // A fresh menu for the last finished answer, in manual mode or to ask again. A prompt sent meanwhile makes it stale.
+    if (["now", "ngay", "ask", "hỏi"].includes(word)) {
+      // A fresh menu for the last finished answer, in manual mode or to ask again; /fu ask wants questions about it.
+      // A prompt sent meanwhile makes it stale.
       if (!enabled) return { text: L().isOff }
       if (forkUnavailable) return { text: L().needsNewer }
       if (!lastAnswer) return { text: L().nowNothing }
@@ -1691,26 +1887,19 @@ export function register(on, options) {
       let debug
       try { debug = await $.env.get("FOLLOWUP_SUGGEST_DEBUG") } catch (err) { debug = undefined }
       const mine = epoch
-      const r = await track(makeMenu($, lastAnswer, mine, debug))
+      const r = await track(makeMenu($, lastAnswer, mine, debug, word === "ask" || word === "hỏi"))
       if (r) return r
-      return epoch !== mine || last.length ? {} : { text: noMenu && noMenu.why === "filtered" ? whyLine().trim() : L().nowSilent }
+      return epoch !== mine || !noMenu ? {} : { text: noMenu.why === "filtered" ? whyLine().trim() : L().nowSilent }
     }
     if (!last.length) return { text: enabled ? L().noSuggestions + whyLine() : L().isOff }
     const picked = pickIndexes(e.args, last.length)
     if (!picked.length) return { text: L().usage(last.length, collapsed) }
-    const folded = collapsed
-    collapsed = false // picking from the keyboard opens a folded band so the check marks are visible
-    const texts = picked.map((i) => last[i].text)
-    const outcome = await addIndexes($, picked)
-    if (outcome === "refused" || outcome === "no-box") collapsed = folded // nothing went in: leave the band as it was
-    // The text is printed after a copy too: a command does not say which of several surfaces it was typed on.
-    if (outcome === "copied" || outcome === "no-box") return { text: [outcome === "copied" ? L().copied : L().noBox, ...texts].join("\n") }
-    // Empty result: print nothing, so Claude doesn't read the command's output.
-    return {}
+    return (await takeRows($, picked)).reply
   })
 
   // New prompt or new turn: yesterday's suggestions must not linger above the input box.
   on("prompt.submit", async ($, e, next) => {
+    endedSid = ""
     // A failure here must never block the user's prompt.
     try { await ensureLoaded($) } catch (err) { /* ignore */ }
     // A notification, a scheduled prompt or a peer's message is not the user moving on: it neither teaches the language
@@ -1733,6 +1922,7 @@ export function register(on, options) {
       }
     } catch (err) { /* ignore */ }
     // A skill or prompt command clears the menu too (it starts a model turn): archive it, so a sent /skill row counts as sent.
+    releaseSent(e.text)
     try { await clear($, true, e.text) } catch (err) { /* ignore */ }
     persist($)
     return next(e)
@@ -1758,8 +1948,26 @@ export function register(on, options) {
   })
 
   // Saves run behind the person's back: let the ones still waiting finish. Claude Code bounds this wait (about 1.5 s).
+  // After a /clear or /resume the process goes on with another conversation: drop this one's state, load the other's.
   on("session.end", async ($, e, next) => {
+    if (e.reason === "clear" || e.reason === "resume") {
+      resetConversation()
+      if (e.reason === "resume") enabled = true // that conversation's own /fu off is loaded with it
+      typedAhead = 0
+      autoTurn = false
+      limitTold = false
+      sid = ""
+      endedSid = String(e.sessionId ?? "")
+      firstLoad = null
+    }
     await Promise.all([statsWrites, stateWrites])
+    return next(e)
+  })
+
+  // The conversation that takes over has its id now: draw its band, which nothing else asks for before the first prompt.
+  on("classic.SessionStart", async ($, e, next) => {
+    if (e.source === "resume") endedSid = "" // it may be the same conversation again
+    if (e.source === "clear" || e.source === "resume") await redraw($)
     return next(e)
   })
 
@@ -1814,10 +2022,11 @@ export function register(on, options) {
     const tips = []
     // A row's hover text: the last row's takes one line, and a single row's goes over the title (see below).
     const tipLines = (i, rest) => wrapCells("  … " + rest, last.length > 1 ? cols : cols - 4, i === last.length - 1 ? 1 : 2)
+    const star = last.findIndex((item) => !item.held && item.tag !== "START") // the model's own first choice
     const rows = last.map((item, i) => {
       const head = used.has(i) ? "✓ " : "  "
       const chip = "[" + T.tags[item.tag] + "]"
-      const marks = " " + (i === 0 ? "★ " : "") + (isRisky(item.text) ? "⚠ " : "")
+      const marks = " " + (item.held ? "↪ " : i === star ? "★ " : "") + (isRisky(item.text) ? "⚠ " : "")
       let room = cols - 3 - displayWidth(head + chip + marks)
       // The label is for scanning rows that are cut; a row that shows in full, has no room for both, says the same where it
       // can be seen, or whose end would then not fit the hover text either goes without.
@@ -1873,9 +2082,10 @@ export function register(on, options) {
     })
     const title = allDone
       ? Text({ color: "success", weight: "semibold", children: [fit(T.headerAllDone(last.length), cols - 4)] })
-      : restored && Date.now() - menuAt >= FRESH_MS
-        ? Text({ color: "suggestion", weight: "semibold", children: [fit(T.headerRestored(T.ago(Math.floor((Date.now() - menuAt) / 60000))), cols - 4)] })
-        : Text({ color: "suggestion", weight: "semibold", children: [fit(T.header, cols - 4)] })
+      : Text({ color: "suggestion", weight: "semibold", children: [fit(
+          last[0].tag === "START" && !last[0].held ? T.headerStarters
+            : restored && Date.now() - menuAt >= FRESH_MS ? T.headerRestored(T.ago(Math.floor((Date.now() - menuAt) / 60000)))
+              : T.header, cols - 4)] })
     // With `maxRows` too small for everything, drop the least important lines first (Hide, insert-all, title), then the last rows.
     let lines = [title, ...rows, ...all, hide]
     const cap = Number.isFinite(props.maxRows) && props.maxRows > 0 ? props.maxRows : Infinity
@@ -1904,6 +2114,8 @@ export function register(on, options) {
     const mine = epoch // before any await: whatever the user does from here on makes this menu stale
     await ensureLoaded($)
     if (epoch !== mine || !enabled) return next(e)
+    await showHeld($)
+    if (epoch !== mine) return next(e)
 
     const answer = String(e.answer ?? "").trim()
     if (answer.length < MIN_ANSWER_CHARS) {
