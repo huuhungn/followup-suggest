@@ -2,6 +2,26 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.3.0 (2026-12-25)
+
+- A row that is cut starts with a short label the model writes for it ("Review both changed files — Read C:/..."), so a
+  menu can be scanned without pointing at each row. Of 2,348 rows in one real store 95% were longer than 85 characters,
+  so on a 100-column terminal nearly every row was cut. The label is only drawn: a click adds the prompt alone. A row
+  that fits, a narrow band, and a label that repeats what can be seen anyway go without. In 12 paired menus (Sonnet and
+  Opus, the same answer for both versions) a blind judge found 8 ties and 2 wins for each side; a menu took 242 output
+  tokens instead of 188, and 0.2 s longer.
+- Automatic menus pause once a usage limit of your plan (5-hour or weekly) is 90% used, with one short toast; `/fu` says
+  so too and `/fu now` still asks. `/fu limit 50-99` moves the threshold and `/fu limit off` switches it off.
+- Where the app draws its own input box and Claude Code reports none to fill, a click copies the prompt to the clipboard
+  and says so, instead of asking you to close a dialog that is not there. `/fu 2` prints the text as well.
+- A row in `/fu log` that the input box refused now says so.
+- Usage counts, the list of stored sessions and the dismissed rows are added to with a version check: two sessions adding
+  at the same moment no longer lose each other's change. Claude Code 2.1.326 has no such check and writes as before.
+- A weekly CI run tests the mod on the newest Claude Code.
+- Correction to 2.2.0: cutting a menu call that is still running does not make the next prompt start sooner on Claude Code
+  2.1.358. With calls made longer on purpose, 2.1.2 and 2.2.0 both took 1 to 2 s from Enter to the request, because that
+  Claude Code ends the call itself.
+
 ## 2.2.0 (2026-12-24)
 
 - Sending a prompt no longer waits for the mod's store file. Every save was awaited before your prompt went on, and when

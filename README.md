@@ -1,12 +1,12 @@
 # followup-suggest
 
-Version 2.2.0.
+Version 2.3.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
 Enter. Nothing is ever sent for you.
 
-![The band above the input box: four suggestions, the third one marked as risky; the pointer is on the first row and the rest of its text shows at the bottom](docs/band.png)
+![The band above the input box: a row that is cut starts with a short label; the pointer is on the first row and the rest of its text shows at the bottom](docs/band.png)
 
 ```
 ↳ Suggested next — click a row to add it to the input box (several = do them together)
@@ -35,11 +35,17 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   for it, and discard its menu.
 - Saves to the mod's store file run in the background: a sent prompt, a keystroke and the band go first. Only the first
   hook of a session waits for the store, to load what was saved.
+- No automatic menu is made once a usage limit of your plan (5-hour, weekly, or a gateway's spend limit) is 90% used, as
+  Claude Code last reported it: the band stays empty, one toast says so, and `/fu now` still asks. See `/fu limit`.
 - The band fits its pane: in a narrow pane a row is cut with `…` to the band's width, counted in terminal cells (wide
   East Asian letters and emoji take two, combining marks none; a click still adds the full text). Point at a cut row and
   the lines under the rows (for a single row, the title) show the rest of its text, up to two lines,
   and when the band is given too few rows the Hide line, then the insert-all line, are dropped first. If you collapsed
   the band (Ctrl+X, then Ctrl+A), a new menu shows a short toast instead of arriving unnoticed.
+- A cut row starts with a label of a few words that the model wrote for it (`Review both changed files — Read C:/…`). It is
+  only drawn, never added to the input box. A row that shows in full, a band too narrow for both, and a label that
+  repeats what the row shows anyway go without.
+- Where the app draws an input box of its own that a mod cannot fill, a row is copied to the clipboard instead.
 - Each row has a tag: **verify** (check or read back what was just produced), **next** (the smallest reversible next
   step), **handoff** (prepare a reviewable result) or **answer** (the task waits on your decision: the row is your
   answer, for example one of the options Claude offered). Every row is written as a message you would send, never as a
@@ -108,7 +114,7 @@ placeholder or a question, are not counted).
 
 | Command | What it does |
 |---|---|
-| `/fu` | Add row 1 to the input box. Without a menu it says why the last answer has none: a short answer, the model chose silence, the checks removed every row (and which), a background agent, manual mode |
+| `/fu` | Add row 1 to the input box. Without a menu it says why the last answer has none: a short answer, the model chose silence, the checks removed every row (and which), a background agent, manual mode, a usage limit nearly reached |
 | `/fu 2`, `/fu 1 3`, `/fu all` | Add rows to the input box. A row the mod already added (✓) whose text is still in the box is skipped; text you typed yourself is not recognised. When every chosen row is skipped, nothing happens. Ranges are not supported (`/fu 1-3` adds row 1) |
 | `/fu no 2`, `/fu no 1 3` | Remove rows from the band and keep them out of later menus: the model is told about the last 10 dismissed rows, and a row that comes back word for word is dropped. `/fu no clear` forgets them. Applies to all sessions |
 | `/fu now` | Ask for a fresh menu for the last finished answer: the way to get suggestions in manual mode, or to ask again. A prompt sent meanwhile discards it; while a menu is still being written it only says so. A row already in the input box keeps its ✓ in the new menu |
@@ -116,11 +122,12 @@ placeholder or a question, are not counted).
 | `/fu log` | Show or hide the last 3 menus and what happened to each row: ➤ sent, ✎ inserted but changed or not sent, unused (30 are kept) |
 | `/fu off`, `/fu on` | Switch the mod off or on for this session. Off also removes the menu on screen and discards one still being written; `on` does not bring it back. While off, no model call is made and your prompts are not recorded |
 | `/fu manual`, `/fu auto` | Manual mode makes no model call after an answer; `/fu now` asks when you want a menu. `auto` (the default) brings back a menu after each answer. Applies to all sessions |
+| `/fu limit 50-99`, `/fu limit off` | Pause automatic menus once a usage limit of your plan is this full (default 90). `/fu limit` alone shows the setting. Applies to all sessions |
 | `/fu style <text>`, `/fu style off` | A standing preference sent with every menu request, for example `/fu style prefer checks that only read files` (at most 300 characters; the rules above still win). `/fu style` alone shows it. Applies to all sessions |
 | `/fu lang en\|vi\|auto` | Pin the UI language, or follow your latest prompt (default). Applies to all sessions |
 | `/fu rows 1-5\|auto` | Set the most rows a menu may have, or let the mod decide. Applies to all sessions |
 | `/fu stats`, `/fu tune` | Usage numbers and what the menus cost (the line ends with On. or Off.), and the automatic adjustments they caused |
-| `/fu reset` | Clear the usage statistics, which also clears the automatic adjustments. Row limit, language, manual mode, style and dismissed rows are kept |
+| `/fu reset` | Clear the usage statistics, which also clears the automatic adjustments. Row limit, language, manual mode, usage limit, style and dismissed rows are kept |
 | `/fu forget` | Delete every stored menu, history, recent prompt and dismissed row, for all sessions. Statistics and settings are kept |
 
 Clicking a row, the insert-all line or the folded line does the same as the matching command. Any other argument shows
@@ -132,7 +139,7 @@ on screen; `/fu off` avoids it.
 
 Vietnamese aliases: `tắt` (off), `bật` (on), `ẩn` (hide), `hiện` (show), `lịch sử` (log), `thống kê` (stats),
 `điều chỉnh` (tune), `dòng N|tự-động` (rows), `ngôn-ngữ` (lang), `quên` (forget), `tất cả` (all), `bỏ` (no),
-`ngay` (now), `thủ-công` (manual), `tự-động` (auto), `kiểu` (style). A ✓ on a row means its
+`ngay` (now), `hạn-mức` (limit), `thủ-công` (manual), `tự-động` (auto), `kiểu` (style). A ✓ on a row means its
 text is in the input box now: it goes away as soon as you clear the box or edit that text out, and after a resume or
 reload the marks are checked against the box again. Usage is counted only once per row per menu, even if you clear,
 reinsert or restore it. Saved menus from older versions use their saved check marks to seed this count.
@@ -162,7 +169,7 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
   guard, the mod stays silent while that incomplete context remains in recent history, including after resume.
   The entire retained latest request anchors both the fork and fallback; constraint detection is heuristic, not a
   general natural-language permission system. Sessions are kept for 30 days, at most 100 of them. Usage statistics,
-  the row limit, language, manual mode, style and the last 10 dismissed rows have no time limit. `/fu forget` deletes
+  the row limit, language, manual mode, usage limit, style and the last 10 dismissed rows have no time limit. `/fu forget` deletes
   the per-session data and the dismissed rows, and invalidates pending menu work in the current session; it does not
   stop another already-running session from recording new data.
 - Each answer of 60 characters or more costs one extra model call (a cached fork of your session), or two when the fork
@@ -193,7 +200,7 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
   `[debug]` line with the first 700 characters of the model output and row counts: `parsed` (after the cleaning and length
   checks), `dropped` (rows each filter removed: `tuned`, `missing`, `checked`, `covered`, `forbidden`, `offTopic`,
   `unknown`, `avoided`; or `none`) and `final` (after all of them and the row limit). `skills` is the number of
-  commands described to the model. Turns that end before the model call (short answer, mod off, an error or refused
+  commands described to the model. Turns that end before the model call (short answer, mod off, a usage limit nearly reached, an error or refused
   turn, a background subagent still working) print no line; a turn skipped because a typed prompt is waiting prints
   `[debug] skipped=queued`.
 - The reply to `/fu` starts with `followup-suggest+ponytail:` (or another name after the `+`): Claude Code labels the

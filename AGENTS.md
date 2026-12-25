@@ -22,7 +22,7 @@ claude plugin validate .
 claude plugin test
 ```
 
-Both must pass. `validate` prints one ICON_MISSING warning that is expected. No separate typecheck or lint command exists.
+Both must pass. `.github/workflows/latest.yml` runs the same two on the newest Claude Code every Monday. `validate` prints one ICON_MISSING warning that is expected. No separate typecheck or lint command exists.
 Tests exercise the real hook module with stubbed model, tool and store boundaries, so they do not prove suggestion quality.
 
 ## Release rules
