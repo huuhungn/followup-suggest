@@ -108,6 +108,7 @@ export const STRINGS = {
     styleNone: "no standing preference. Use /fu style <text>, for example: /fu style prefer checks that only read files.",
     styleOff: "standing preference removed.",
     noDone: (texts) => "removed, and kept out of later menus: " + texts.join(" · ") + " (/fu no clear forgets them).",
+    noFailed: "could not save that (the store is busy); the rows are still there, try again.",
     noCleared: "forgot the dismissed suggestions.",
     noHelp: (n, count) => "use /fu no 2 or /fu no 1 3 to remove rows and keep them out of later menus, /fu no clear to forget them (" + plural(n, "row", "rows") + " on screen, " + count + " remembered).",
     manualOn: "manual mode: no model call after an answer; type /fu now when you want suggestions (/fu auto to switch back).",
@@ -193,6 +194,7 @@ export const STRINGS = {
     styleNone: "chưa có chỉ dẫn lâu dài. Dùng /fu style <câu>, ví dụ: /fu style ưu tiên bước kiểm chứng chỉ đọc file.",
     styleOff: "đã bỏ chỉ dẫn lâu dài.",
     noDone: (texts) => "đã bỏ, và sẽ tránh ở các lượt sau: " + texts.join(" · ") + " (/fu no clear để quên danh sách này).",
+    noFailed: "chưa lưu được (kho lưu đang bận); các dòng vẫn còn, bạn thử lại nhé.",
     noCleared: "đã quên các gợi ý bị bỏ.",
     noHelp: (n, count) => "dùng /fu no 2 hoặc /fu no 1 3 để bỏ dòng và tránh nó ở các lượt sau, /fu no clear để quên danh sách (đang hiện " + n + " dòng, đã nhớ " + count + ").",
     manualOn: "chế độ thủ công: không gọi model sau mỗi câu trả lời; gõ /fu now khi cần gợi ý (/fu auto để trở lại tự động).",
@@ -748,12 +750,19 @@ function cleanLabel(raw) {
   const label = cleanLine(raw)
   return displayWidth(label) <= MAX_LABEL_CELLS ? label : ""
 }
+// The label may miss its colon or stand behind it ("NEXT: [Read the log] Open it"); there it only counts before a new
+// sentence, so a placeholder ("INPUT: [your choice] is fine") still drops the row.
+const LABEL = "[*_]*\\[((?:[^\\[\\]]|\\[[^\\[\\]]*\\])*)\\][*_]*\\s*"
+const SEPARATOR = "[:\uff1a|–—-]"
+const TAGGED = new RegExp("^\\s*(?:[-*•]|\\d+[.)])?\\s*[*_]*(VERIFY|NEXT|HANDOFF|INPUT)[*_]*\\s*(?:" + LABEL + SEPARATOR + "?|" + SEPARATOR + ")\\s*(?:\\*{1,2}|_{1,2})?\\s*(.+)$", "i")
+const LATE_LABEL = new RegExp("^" + LABEL + SEPARATOR + "?\\s*(?=[\\p{Lu}/])", "u")
 export function parseLine(line) {
-  const m = /^\s*(?:[-*•]|\d+[.)])?\s*[*_]*(VERIFY|NEXT|HANDOFF|INPUT)[*_]*\s*(?:\[([^\]]*)\][*_]*\s*)?[:|–-]\s*(?:\*{1,2}|_{1,2})?\s*(.+)$/i.exec(String(line ?? ""))
+  const m = TAGGED.exec(String(line ?? ""))
+  const late = m && m[2] === undefined ? LATE_LABEL.exec(m[3]) : null
   const tag = m ? m[1].toUpperCase() : "NEXT"
-  const text = cleanLine(m ? m[3] : line)
+  const text = cleanLine(m ? m[3].slice(late ? late[0].length : 0) : line)
   if (!text || (!m && FRAMING.test(text))) return null
-  const label = m ? cleanLabel(m[2]) : ""
+  const label = m ? cleanLabel(late ? late[1] : m[2]) : ""
   return label ? { tag, text, label } : { tag, text }
 }
 
@@ -1077,7 +1086,7 @@ let statsWrites = Promise.resolve()
 
 // Read, change and write one store key that every open session shares. The write lands only if nobody else wrote the key
 // since the read; otherwise it starts over from the new value. A Claude Code without versioned reads answers with the
-// bare value: a plain write then, as before.
+// bare value: a plain write then, as before. Throws when the key kept changing, with nothing written.
 const MAX_STORE_TRIES = 8
 async function updateShared($, key, change) {
   for (let i = 0; i < MAX_STORE_TRIES; i++) {
@@ -1086,6 +1095,7 @@ async function updateShared($, key, change) {
     const r = await $.store.set(key, change(read.value), { ifVersion: read.version })
     if (!r || r.isSet) return
   }
+  throw new Error(key + " kept changing")
 }
 
 function bump($, counts) {
@@ -1184,7 +1194,7 @@ async function nearLimit($) {
     return over.length ? over.reduce((a, b) => (b.percentUsed > a.percentUsed ? b : a)) : null
   } catch (err) { return null }
 }
-let limitTold = "" // the kind of window whose pause was announced: one toast per pause, not one per answer
+let limitTold = false // the pause was announced: one toast per pause, not one per answer
 
 function steeringHint(style, avoid) {
   let hint = ""
@@ -1254,12 +1264,14 @@ export async function addToDraft($, parts, surface) {
 // reads them as a set of tasks to do together.
 async function addIndexes($, indexes, surface) {
   // A row already in the box is skipped; a checked row whose text has left the box (cleared, edited away) goes in again.
+  const menu = last
   const draft = await draftText($)
+  if (last !== menu) return "filled" // another menu took its place meanwhile: these numbers mean other rows now
   const fresh = indexes.filter((i) => last[i] !== undefined && (!used.has(i) || !inDraft(draft, last[i])))
   if (!fresh.length) return "filled"
   const parts = fresh.length === 1 ? [last[fresh[0]].text] : fresh.map((i, n) => (n + 1) + ". " + last[i].text)
   const outcome = await addToDraft($, parts, surface)
-  if (outcome === "refused" || outcome === "no-box") return outcome
+  if (outcome === "refused" || outcome === "no-box" || last !== menu) return outcome
   const counts = []
   for (const i of fresh) {
     if (outcome === "filled") used.add(i) // a check mark means "in the box"; a copied row stays ready to be copied again
@@ -1636,7 +1648,9 @@ export function register(on, options) {
       const picked = arg ? pickIndexes(arg, last.length) : []
       if (!picked.length) return { text: L().noHelp(last.length, (await loadAvoid($)).length) }
       const gone = picked.map((i) => last[i])
-      await updateShared($, "avoid", (now) => [...new Set([...cleanAvoid(now), ...gone.map((it) => it.text)])].slice(-MAX_AVOID))
+      try {
+        await updateShared($, "avoid", (now) => [...new Set([...cleanAvoid(now), ...gone.map((it) => it.text)])].slice(-MAX_AVOID))
+      } catch (err) { return { text: L().noFailed } }
       // Drop the rows; the check marks of the rows that stay move with them.
       const keep = last.map((_, i) => i).filter((i) => !picked.includes(i))
       const moved = (set) => new Set(keep.flatMap((i, n) => (set.has(i) ? [n] : [])))
@@ -1686,10 +1700,11 @@ export function register(on, options) {
     if (!picked.length) return { text: L().usage(last.length, collapsed) }
     const folded = collapsed
     collapsed = false // picking from the keyboard opens a folded band so the check marks are visible
+    const texts = picked.map((i) => last[i].text)
     const outcome = await addIndexes($, picked)
     if (outcome === "refused" || outcome === "no-box") collapsed = folded // nothing went in: leave the band as it was
-    if (outcome === "copied") return { text: L().copied }
-    if (outcome === "no-box") return { text: [L().noBox, ...picked.map((i) => last[i].text)].join("\n") }
+    // The text is printed after a copy too: a command does not say which of several surfaces it was typed on.
+    if (outcome === "copied" || outcome === "no-box") return { text: [outcome === "copied" ? L().copied : L().noBox, ...texts].join("\n") }
     // Empty result: print nothing, so Claude doesn't read the command's output.
     return {}
   })
@@ -1797,18 +1812,24 @@ export function register(on, options) {
     // Only the label is cut to the band's width, less the "N: " the engine draws for the hotkey; a press still adds the full text.
     // While the pointer is on a cut row, the lines under the rows show the part of its text that did not fit.
     const tips = []
+    // A row's hover text: the last row's takes one line, and a single row's goes over the title (see below).
+    const tipLines = (i, rest) => wrapCells("  … " + rest, last.length > 1 ? cols : cols - 4, i === last.length - 1 ? 1 : 2)
     const rows = last.map((item, i) => {
       const head = used.has(i) ? "✓ " : "  "
       const chip = "[" + T.tags[item.tag] + "]"
       const marks = " " + (i === 0 ? "★ " : "") + (isRisky(item.text) ? "⚠ " : "")
       let room = cols - 3 - displayWidth(head + chip + marks)
-      // The label is for scanning rows that are cut; a row that shows in full, has no room for both, or says the same
-      // where it can be seen goes without.
-      const label = item.label && displayWidth(item.text) > room && room - displayWidth(item.label) >= MIN_TEXT_CELLS
+      // The label is for scanning rows that are cut; a row that shows in full, has no room for both, says the same where it
+      // can be seen, or whose end would then not fit the hover text either goes without.
+      let label = item.label && displayWidth(item.text) > room && room - displayWidth(item.label) >= MIN_TEXT_CELLS
         && addsWords(item.label, fit(item.text, room)) ? item.label : ""
-      if (label) room -= displayWidth(label) + 3
+      if (label) {
+        const less = room - displayWidth(label) - 3
+        if (tipLines(i, cutOff(item.text, less)).at(-1).trimEnd().endsWith("…")) label = ""
+        else room = less
+      }
       const rest = cols >= MIN_TIP_COLS ? cutOff(item.text, room) : ""
-      if (rest) tips.push({ scope: "fu-rest-" + i, text: "  … " + rest })
+      if (rest) tips.push({ scope: "fu-rest-" + i, lines: tipLines(i, rest) })
       return Button({
         key: "fu-" + i,
         plain: true,
@@ -1865,10 +1886,9 @@ export function register(on, options) {
     // and the tip of a row with Hide right under it goes over the title (which ends in Claude Code's "[-]" mark).
     if (tips.length && lines[lines.length - 1] === hide) {
       const line = all.length ? lines.length - 1 : 0
-      const width = all.length ? cols : cols - 4
       lines[line] = Box({ flexDirection: "column", children: [lines[line], ...tips.map((tip) => Box({
         position: "absolute", bottom: 0, left: 0, display: "none", flexDirection: "column", hover: { scope: tip.scope, display: "flex" },
-        children: wrapCells(tip.text, width, tip.scope === "fu-rest-" + (last.length - 1) ? 1 : 2).map((text) => Text({ children: [text] })),
+        children: tip.lines.map((text) => Text({ children: [text] })),
       }))] })
     }
     return Box({ flexDirection: "column", children: [...lines, ...past, theirs] })
@@ -1911,13 +1931,13 @@ export function register(on, options) {
     }
     const full = await nearLimit($)
     if (epoch !== mine) return next(e)
-    if (!full) limitTold = ""
+    if (!full) limitTold = false
     else {
       noMenu = { why: "limit" }
       const T = L()
       const told = limitTold
-      limitTold = full.kind
-      if (told !== full.kind) { try { await $.ui.toast(T.limitPaused(T.windows[full.kind] || T.windows.other, Math.floor(full.percentUsed))) } catch (err) { /* only a courtesy */ } }
+      limitTold = true
+      if (!told) { try { await $.ui.toast(T.limitPaused(T.windows[full.kind] || T.windows.other, Math.floor(full.percentUsed))) } catch (err) { /* only a courtesy */ } }
       return next(e)
     }
     // A prompt typed during this turn waits to start the next one: Claude Code holds it until the model call below returns,

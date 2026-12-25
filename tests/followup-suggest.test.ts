@@ -2966,6 +2966,11 @@ test('a label is parsed off the row, and left out when it is unusable', () => {
   expect(parseLine('**NEXT [Read the log]:** Open the log of the last run')).toEqual({ tag: 'NEXT', text: 'Open the log of the last run', label: 'Read the log' })
   expect(parseLine('NEXT: Open the log of the last run')).toEqual({ tag: 'NEXT', text: 'Open the log of the last run' })
   expect(parseLine('NEXT []: Open the log of the last run')).toEqual({ tag: 'NEXT', text: 'Open the log of the last run' })
+  for (const slip of ['NEXT: [Read the log] Open the last log', 'NEXT [Read the log] Open the last log', 'NEXT [Read the log] — Open the last log', '**NEXT** **[Read the log]**: Open the last log', 'NEXT [Read the log]：Open the last log']) {
+    expect(parseLine(slip)).toEqual({ tag: 'NEXT', text: 'Open the last log', label: 'Read the log' })
+  }
+  expect(parseLine('NEXT [Fix app/[id]/page.tsx now [x]]: Open the last log')?.text).toBe('Open the last log')
+  for (const placeholder of ['INPUT: [your choice] is fine', 'INPUT: [option A or B]', 'NEXT: Push [branch name] now']) expect(parseLine(placeholder)).toBe(null)
   expect(parseLine('NEXT [' + 'long '.repeat(12) + ']: Open the log of the last run')).toEqual({ tag: 'NEXT', text: 'Open the log of the last run' })
   expect(parseLine('NEXT [\x1b[31mRed\x1b[0m alert]: Open the log of the last run')?.label ?? '').not.toContain('\x1b')
 })
@@ -2996,16 +3001,34 @@ test('the hover text of a labelled row goes on where the row was cut', async ($,
   stubs(on, LABELLED, null, fresh())
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
-  const b = await bandAt($, { bodyColumns: 90 })
-  expect(b).toContain('với bản chạy trước đó')
+  const tree = await $.ui.render({ component: 'AbovePrompt', surface: 'terminal', props: { bodyColumns: 90 } })
+  const shown = keyed(tree).find((n: any) => n.key === 'fu-0').label.split(' — ')[1].slice(0, -1)
+  const rest = /"  … ([^"]*?) *"/.exec(JSON.stringify(tree))![1]
+  // Together they are the whole prompt; the word that was cut starts the hover text again.
+  expect(LONG.startsWith(shown)).toBe(true)
+  expect(LONG.endsWith(rest)).toBe(true)
+  expect(shown.length + rest.length).toBeGreaterThanOrEqual(LONG.length - 1)
+})
+
+test('a row whose end would no longer fit the hover text keeps its room instead of a label', async ($, on) => {
+  const long = 'Rerun the whole suite against the staging copy, compare every figure with the run from before the change, then list each difference and its cause. End here'
+  stubs(on, 'NEXT [Hunt for regressions in the figures]: ' + long, null, blank())
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const at = (bodyColumns: number) => bandAt($, { bodyColumns })
+  expect(await at(100)).not.toContain('Hunt for regressions in the figures')
+  expect(await at(100)).toContain('End here')
+  expect(await at(140)).toContain('Hunt for regressions in the figures — ')
 })
 
 test('a label survives a reload', async ($, on) => {
   const seen = fresh()
-  seen.store['band:test-session'] = { at: Date.now(), menuAt: Date.now(), last: [{ tag: 'NEXT', text: LONG, label: 'So kết quả hai lần chạy' }], used: [] }
+  seen.store['band:test-session'] = { at: Date.now(), menuAt: Date.now(), last: [{ tag: 'NEXT', text: LONG, label: '\x1b[31mSo kết quả hai lần chạy\x1b[0m' }], used: [] }
   stubs(on, null, null, seen)
   await start($)
-  expect(await bandAt($, { bodyColumns: 90 })).toContain('So kết quả hai lần chạy — ')
+  const b = await bandAt($, { bodyColumns: 90 })
+  expect(b).toContain('★ So kết quả hai lần chạy — ')
+  expect(b).not.toContain('[31m')
 })
 
 test('near a usage limit the automatic menu pauses with one toast; /fu says why and /fu now still asks', async ($, on) => {
@@ -3014,8 +3037,10 @@ test('near a usage limit the automatic menu pauses with one toast; /fu says why 
   stubs(on, THREE, null, seen)
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  seen.rateLimits[1].percentUsed = 97 // the weekly window passes the 5-hour one: still the same pause
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(seen.forkCalls).toBe(0)
+  expect((seen.toasts ?? []).length).toBe(1)
   expect((seen.toasts ?? []).filter((t) => t.includes('hạn mức 5 giờ đã dùng 93%')).length).toBe(1)
   expect((await $.command.run({ command: 'fu', args: '' }) as any).text).toContain('một hạn mức của gói sắp hết')
   await $.command.run({ command: 'fu', args: 'now' })
@@ -3060,6 +3085,38 @@ test('counts another session wrote between our read and our write are kept', asy
   await allSaved($)
   expect(raced).toBe(true)
   expect(seen.store.stats).toMatchObject({ shown: { VERIFY: 102, NEXT: 1, HANDOFF: 1 }, used: { NEXT: 7 } })
+})
+
+test('a dismissed row and a stored session survive another session writing at the same moment', async ($, on) => {
+  if (!('vcs' in $)) return // see above
+  const seen = fresh()
+  const raced = new Set<string>()
+  const theirs: Record<string, string[]> = { avoid: ['Row they dismissed'], bands: ['band:other'] }
+  seen.beforeSet = (key) => {
+    if (!theirs[key] || raced.has(key)) return
+    raced.add(key)
+    seen.store[key] = theirs[key]
+    ;(seen.versions ??= {})[key] = (seen.versions[key] ?? 0) + 1
+  }
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: 'no 2' })
+  await allSaved($)
+  expect(raced.size).toBe(2)
+  expect(seen.store.avoid).toEqual(['Row they dismissed', 'Xem diff của file cấu hình'])
+  expect(seen.store.bands).toEqual(['band:other', 'band:test-session'])
+})
+
+test('/fu no says so when the store never lets the write in, and keeps the row', async ($, on) => {
+  if (!('vcs' in $)) return // see above
+  const seen = fresh()
+  seen.beforeSet = (key) => { if (key === 'avoid') (seen.versions ??= {}).avoid = (seen.versions.avoid ?? 0) + 1 }
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect((await $.command.run({ command: 'fu', args: 'no 2' }) as any).text).toContain('chưa lưu được')
+  expect(await band($)).toContain('Xem diff của file cấu hình')
 })
 
 // The test kit drops a refusal cause a stub writes, so this one calls the function with a stand-in for `$`.

@@ -13,9 +13,9 @@ All notable changes to this project. Versions before 2.0 were private builds.
 - Automatic menus pause once a usage limit of your plan (5-hour or weekly) is 90% used, with one short toast; `/fu` says
   so too and `/fu now` still asks. `/fu limit 50-99` moves the threshold and `/fu limit off` switches it off.
 - Where the app draws its own input box and Claude Code reports none to fill, a click copies the prompt to the clipboard
-  and says so, instead of asking you to close a dialog that is not there. If copying fails too, `/fu 2` prints the text.
+  and says so, instead of asking you to close a dialog that is not there. `/fu 2` prints the text as well.
 - A row in `/fu log` that the input box refused now says so.
-- Usage counts, the list of stored sessions and the dismissed rows are written with a version check: two sessions writing
+- Usage counts, the list of stored sessions and the dismissed rows are added to with a version check: two sessions adding
   at the same moment no longer lose each other's change. Claude Code 2.1.326 has no such check and writes as before.
 - A weekly CI run tests the mod on the newest Claude Code.
 - Correction to 2.2.0: cutting a menu call that is still running does not make the next prompt start sooner on Claude Code
