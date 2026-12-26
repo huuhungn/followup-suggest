@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.4.1.
+Version 2.5.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -9,10 +9,10 @@ Enter. Nothing is ever sent for you.
 ![The band above the input box: a row that is cut starts with a short label; the pointer is on the first row and the rest of its text shows at the bottom](docs/band.png)
 
 ```
-↳ Suggested next — click a row to add it to the input box (several = do them together)
+↳ Suggested next — click a row to add it to the input box (several = one job, done in order)
   1. [verify] ★ Run the tests for the parser change in /home/me/app/src/parser.ts
   2. [next] Add the missing error message for an empty config file
-  ⏎ Insert all 2 (do them together)
+  ⏎ Insert all 2 (one job, done in order)
   ✕ Hide · /fu no 2 drops a row · /fu ask digs deeper · /fu off
 ```
 
@@ -24,6 +24,12 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   own model, through a cached fork, for follow-up prompts. The fork sees the whole conversation, so it knows the task
   and the limits you set. If the fork cannot answer within 60 seconds, Haiku is asked instead; it sees only the end of
   the answer (3500 characters), your latest request and the matching commands.
+- A menu is meant to be the whole rest of the job: it names every step your request still needs that the model can already
+  tell, in the order to do them, so you are not led on one step at a time. Insert all (or `0`, or `/fu all`) puts the
+  rows in under one line that asks for them in order and for an answer that ends with what is done and what is still open.
+- When the work you asked for is finished and checked, the band shows `✓ Finished: nothing left to do for this request`
+  instead of a menu. After two menus sent whole in a row the model is told so, and may only offer what the last answer
+  left failed, unfinished or unproven. The line is the model's judgement, not a test result.
 - Silence is a normal result: explanations, factual answers and closed decisions get no menu. To dig deeper into such an
   answer, `/fu ask` gets one to four questions about it.
 - Rows kept with `/fu then` (marked ↪) lead the band after each finished answer, without a model call of their own, until
@@ -164,7 +170,7 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
 
 - a **next** or **handoff** tag that was shown at least 10 times and that you took less than 8% of the time is no longer
   offered. It stays hidden until `/fu reset`;
-- if at least 15 picks were made and at least 85% of them were rows 1-2, menus are capped at 3 rows. Setting
+- if at least 15 picks were made in menus of three rows or more and at least 85% of them were rows 1-2, menus are capped at 3 rows. Setting
   `/fu rows N` replaces this cap and takes effect even before 20 suggestions have been shown.
 
 **verify** and **answer** are never hidden. Questions from `/fu ask`, starters and kept rows do not feed these rules. `/fu tune` explains what is active.
@@ -209,7 +215,7 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
   intended). `/fu stats` ends with On. or Off.; `/fu on` switches the mod back on.
 - See the raw menu: run `FOLLOWUP_SUGGEST_DEBUG=1 claude -p "..." --output-format stream-json --verbose`. The mod adds a
   `[debug]` line with the first 700 characters of the model output and row counts: `parsed` (after the cleaning and length
-  checks), `dropped` (rows each filter removed: `tuned`, `missing`, `checked`, `covered`, `forbidden`, `offTopic`,
+  checks), `dropped` (rows each filter removed: `tuned`, `missing`, `checked`, `forbidden`, `offTopic`,
   `unknown`, `avoided`; or `none`) and `final` (after all of them and the row limit). `skills` is the number of
   commands described to the model. Turns that end before the model call (short answer, mod off, a usage limit nearly reached, an error or refused
   turn, a background subagent still working) print no line; a turn skipped because a typed prompt is waiting prints

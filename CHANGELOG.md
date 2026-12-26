@@ -2,6 +2,19 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.5.0 (2026-12-27)
+
+- A menu names every step the request still needs that can already be told, in the order to do them, instead of holding
+  steps back for the next menu. In the author's own record 157 of 252 runs of menus sent whole went on for two or more
+  rounds (up to 13), and 294 of the 678 menus had a single row: each round is a full turn.
+- `✓ Finished: nothing left to do for this request`: the model can answer DONE, and the band says that you can stop.
+- After two menus sent whole in a row the model may only offer what the last answer left failed, unfinished or unproven.
+- Insert all puts one line above the rows: do them in order, name what is no longer needed, end with what is still open.
+- A step the answer lists as open is no longer removed from the menu: the list is not clickable, the row is.
+- Steps you authorized in standing instructions (CLAUDE.md), not only in the conversation, may be offered.
+- Fixed: picks in menus of one or two rows counted towards "you only take the top rows", so someone who always took
+  everything ended up with menus cut to three rows. Picks counted before stay; `/fu reset` starts over.
+
 ## 2.4.1 (2026-12-26)
 
 - Fixed: when the store could not be read as a session opened, the next save wrote an empty state over the record, and

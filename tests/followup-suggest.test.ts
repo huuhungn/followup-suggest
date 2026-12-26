@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, dropCoveredByAnswer, answerListLines, forbiddenVerbs, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
+import { isWholeMenu, pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, forbiddenVerbs, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
 
 type Seen = {
   forkCalls: number; haikuCalls: number; draft: string; fills: string[]; attended?: string; forkThrows?: boolean
@@ -15,7 +15,7 @@ type Seen = {
   forkCut?: (signal: AbortSignal) => Promise<void>
   rateLimits?: Array<{ kind: string; percentUsed: number; resetsAt?: string }>; toasts?: string[]
   versions?: Record<string, number>; beforeSet?: (key: string) => void
-  sid?: string; messages?: unknown[]; noKeys?: boolean
+  draws?: number; sid?: string; messages?: unknown[]; noKeys?: boolean
 }
 
 // Stubs answer in Claude Code's place, in the shape the test kit asks for per event.
@@ -24,7 +24,7 @@ type Seen = {
 function stubs(on: any, forkText: string | null, haikuText: string | null, seen: Seen) {
   on('session.start', (_api: unknown, e: unknown) => e)
   on('turn.complete', () => ({ text: '' }))
-  on('ui.invalidate', () => ({ value: undefined }))
+  on('ui.invalidate', () => { seen.draws = (seen.draws ?? 0) + 1; return { value: undefined } })
   on('prompt.submit', (_api: unknown, e: unknown) => e)
   on('turn.start', (_api: unknown, e: unknown) => e)
   on('command.register', () => ({ value: undefined }))
@@ -116,6 +116,7 @@ function stubs(on: any, forkText: string | null, haikuText: string | null, seen:
 const ANSWER = 'Đã sửa xong hàm parse và cập nhật file cấu hình theo yêu cầu, chưa chạy test nào cả.'
 const THREE = 'VERIFY: Chạy lại toàn bộ test của thay đổi này\nNEXT: Xem diff của file cấu hình\nHANDOFF: Chuẩn bị mô tả PR cho nhánh hiện tại'
 // The older tests assert the Vietnamese UI, so they pin it; the i18n tests start from an empty store (English default).
+const DO_ALL = 'Làm hết các việc sau theo thứ tự. Việc nào đã thừa thì nói rõ rồi làm việc kế tiếp. Cuối cùng báo việc nào đã xong, việc nào còn lại.\n'
 const fresh = (): Seen => ({ forkCalls: 0, haikuCalls: 0, draft: '', fills: [], store: { lang: 'vi' } })
 const blank = (): Seen => ({ forkCalls: 0, haikuCalls: 0, draft: '', fills: [], store: {} })
 const band = async ($: any) => JSON.stringify(await $.ui.render({ component: 'AbovePrompt', surface: 'terminal', props: {} }))
@@ -144,6 +145,8 @@ test('the rules ask for rows that can all be sent together and one row per open 
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   for (const p of [seen.forkPrompt, seen.fallbackSystem]) {
     expect(p).toContain('inserts every row at once')
+    expect(p).toContain('this menu names every step')
+    expect(p).toContain('or exactly: DONE')
     expect(p).toContain('never offer two rows that answer the same decision differently')
     expect(p).toContain('decide and carry out the option you judge best')
   }
@@ -620,7 +623,94 @@ test('/fu all on a fresh menu inserts a numbered list', async ($, on) => {
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   await $.command.run({ command: 'fu', args: 'all' })
-  expect(seen.draft).toBe('1. Chạy lại toàn bộ test của thay đổi này\n2. Xem diff của file cấu hình\n3. Chuẩn bị mô tả PR cho nhánh hiện tại')
+  expect(seen.draft).toBe(DO_ALL + '1. Chạy lại toàn bộ test của thay đổi này\n2. Xem diff của file cấu hình\n3. Chuẩn bị mô tả PR cho nhánh hiện tại')
+})
+
+test('a whole menu goes in as one job; a part of it, or questions, go in without that line', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: '1 3' })
+  expect(seen.draft).toBe('1. Chạy lại toàn bộ test của thay đổi này\n2. Chuẩn bị mô tả PR cho nhánh hiện tại')
+  await $.command.run({ command: 'fu', args: 'all' })
+  expect(seen.draft).not.toContain('Làm hết các việc sau')
+})
+
+test('DONE shows that nothing is left, /fu says so too, and the next prompt takes the line away', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'DONE', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await band($)).toContain('✓ Đã xong')
+  expect(JSON.stringify(await $.command.run({ command: 'fu', args: '' }))).toContain('không còn việc nào cần làm')
+  expect((seen.store.stats as any).silent).toEqual({ n: 1, done: 1 })
+  await $.prompt.submit({ text: 'Sửa thêm file cấu hình' })
+  await $.turn.start({ turnId: 't2' })
+  expect(await band($)).not.toContain('✓ Đã xong')
+})
+
+test('NONE, and a DONE from Haiku which saw only the last answer, claim nothing', async ($, on) => {
+  const seen = fresh()
+  stubs(on, null, 'DONE', seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(seen.haikuCalls).toBe(1)
+  const b = await band($)
+  expect(b).not.toContain('✓')
+  expect(b).not.toContain('DONE')
+})
+
+test('after two menus sent whole in a row the model is told to stop unless something is left', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  for (let round = 0; round < 3; round++) {
+    await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+    expect(seen.forkPrompt!.includes('menus whole, one after another')).toBe(round === 2)
+    seen.draft = ''
+    await $.command.run({ command: 'fu', args: 'all' })
+    await $.prompt.submit({ text: seen.draft })
+    await $.turn.start({ turnId: 't' + round })
+  }
+  await $.prompt.submit({ text: 'Giờ viết thêm trang hướng dẫn cài đặt' })
+  await $.turn.start({ turnId: 'new' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(seen.forkPrompt).not.toContain('menus whole, one after another')
+})
+
+test('isWholeMenu wants every row of a menu, and neither questions nor starters', () => {
+  const rows = [{ tag: 'NEXT', text: 'Run the tests' }, { tag: 'VERIFY', text: 'Read the diff' }]
+  expect(isWholeMenu(rows, 'Do all:\n1. Run the tests\n2. Read the  diff')).toBe(true)
+  expect(isWholeMenu(rows, 'Run the tests')).toBe(false)
+  expect(isWholeMenu([], 'Run the tests')).toBe(false)
+  expect(isWholeMenu([{ tag: 'ASK', text: 'Why?' }], 'Why?')).toBe(false)
+})
+
+test('DONE with a reason is still DONE, and rows beside it win', () => {
+  expect(parsePrompts('DONE: everything is finished')).toEqual([])
+  expect(parsePrompts('**DONE** - nothing left')).toEqual([])
+  expect(parsePrompts('DONE\nVERIFY: Run the tests again').map((it: any) => it.text)).toEqual(['Run the tests again'])
+})
+
+test('the finished line goes away when a notification starts a turn, and with /fu off', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'DONE: xong cả', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await band($)).toContain('✓ Đã xong')
+  seen.draws = 0
+  await $.command.run({ command: 'fu', args: 'off' })
+  expect(seen.draws).toBeGreaterThan(0)
+  expect(await band($)).not.toContain('✓ Đã xong')
+  await $.command.run({ command: 'fu', args: 'on' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await band($)).toContain('✓ Đã xong')
+  await $.prompt.submit({ text: 'task done', origin: { kind: 'task-notification' } })
+  seen.draws = 0
+  await $.turn.start({ turnId: 'auto' })
+  expect(seen.draws).toBeGreaterThan(0)
+  expect(await band($)).not.toContain('✓ Đã xong')
 })
 
 test('a submitted prompt clears the band', async ($, on) => {
@@ -1086,34 +1176,14 @@ test('dropOffTopic removes NEXT/HANDOFF rows about files the latest request neve
   expect(dropOffTopic(items, '').length).toBe(5)
 })
 
-test('answerListLines picks numbered and bulleted lines only', () => {
-  const a = 'Kết quả:\n1. Chạy lại test\n- Xem diff\nHết.'
-  expect(answerListLines(a)).toEqual(['Chạy lại test', 'Xem diff'])
-})
-
-test('a suggestion already listed in the answer is dropped, a different one is kept', () => {
-  const answer = 'Còn lại:\n1. Chạy lại toàn bộ test của thay đổi này\n2. Cập nhật tài liệu hướng dẫn'
-  const items = [
-    { tag: 'VERIFY', text: 'Chạy lại toàn bộ test của thay đổi này' },
-    { tag: 'NEXT', text: 'Xem diff của file cấu hình' },
-  ]
-  expect(dropCoveredByAnswer(items, answer).map((i: any) => i.text)).toEqual(['Xem diff của file cấu hình'])
-  expect(dropCoveredByAnswer(items, 'Không có danh sách nào ở đây cả.').length).toBe(2)
-})
-
-test('a short suggestion is never dropped as a duplicate', () => {
-  const items = [{ tag: 'VERIFY', text: 'Chạy lại test' }]
-  expect(dropCoveredByAnswer(items, '1. Chạy lại test').length).toBe(1)
-})
-
-test('the band does not repeat steps the answer already lists', async ($, on) => {
+test('steps the answer itself lists as open stay in the band, where one key adds them', async ($, on) => {
   const seen = fresh()
   stubs(on, THREE, null, seen)
   await start($)
   const answer = 'Đã sửa xong. Bước còn lại:\n1. Chạy lại toàn bộ test của thay đổi này\n2. Rà soát thêm phần cấu hình'
   await $.turn.complete({ answer, durationMs: 1000 })
   const b = await band($)
-  expect(b).not.toContain('Chạy lại toàn bộ test')
+  expect(b).toContain('Chạy lại toàn bộ test')
   expect(b).toContain('Xem diff của file cấu hình')
 })
 
@@ -1140,7 +1210,7 @@ test('after exit + resume the saved check marks are dropped when the input box i
   expect(b).not.toContain('✓')
   expect(b).toContain('Chèn tất cả 2 gợi ý')
   await $.command.run({ command: 'fu', args: 'all' })
-  expect(seen.draft).toBe('1. Viết đặc tả cho module dich/ngon_ngu\n2. Viết đặc tả cho module dich/srt_utils')
+  expect(seen.draft).toBe(DO_ALL + '1. Viết đặc tả cho module dich/ngon_ngu\n2. Viết đặc tả cho module dich/srt_utils')
 })
 
 test('a hot reload keeps the check marks of rows that are still in the box', async ($, on) => {
