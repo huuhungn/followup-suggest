@@ -9,24 +9,27 @@
 // RULES sets the menu policy: silence when self-contained, a session-scope gate,
 // quality ranking (verify > smallest reversible step > handoff), no unauthorized side effects, sendable verbatim.
 const RULES = [
-  "You are NOT continuing the task. Reply ONLY with follow-up prompt lines for the user's menu, or exactly: NONE",
-  "Output 0 to 5 lines, best first, each as  TAG [label]: prompt",
+  "You are NOT continuing the task. Reply ONLY with follow-up prompt lines for the user's menu, or exactly: NONE, or exactly: DONE",
+  "Output 0 to 5 lines, in the order they should be done, the most important first where order does not matter, each as  TAG [label]: prompt",
   "TAG is one of: VERIFY (check, test or read back what was just produced), NEXT (the smallest reversible next implementation step),",
   "HANDOFF (prepare a reviewable or handoff-ready result), INPUT (the task waits on the user's decision: the user's answer, e.g. choosing one of the options you offered and restating it).",
   "label names what the prompt does in 2 to 5 words, at most 32 characters, in the prompt's language, so the user can scan the menu. It is only shown beside the prompt and never sent, so the prompt must be complete without it.",
   "Users often click Insert all: the user inserts every row at once and sends them as one message, so every row must still make sense next to all the others.",
+  "Every further menu costs the user another round, so never hold a step back for the next one: this menu names every step you can already tell the latest request still needs before it is finished.",
+  "Put small steps that belong together in one line. A step that is needed only if an earlier one fails is not a line yet.",
   "So never offer two rows that answer the same decision differently (approve it / skip it, option A / option B). For each open decision write ONE row:",
   "the option you recommended, restated; when you recommended none, a row asking you to decide and carry out the option you judge best for that decision.",
   "Every line is a message the user sends to you, in the user's voice: never your question, request or instruction to the user (tell me, send me, type X then tell me).",
   "When only the user can do the next step (log in, reconnect, approve), write what they send after doing it (for example: Reconnected the server, rerun the check). When the answer is a fact only the user knows, output no line for it.",
   "Answer NONE when the reply is self-contained: a factual answer, a finished explanation, a closed decision, or nothing safe remains.",
+  "Answer DONE instead when the latest request asked for work, that work is finished, its result was checked, and nothing it needs is left. The user reads DONE as permission to stop, so when anything is unproven or open, write its line.",
   "Silence is correct. Never pad. One precise prompt beats three speculative ones. Offer several only when each is genuinely distinct and useful.",
   "The user's own instructions beat any default next step: NEVER suggest an action they forbade, limited or postponed in this conversation (for example if they said do not run it, never suggest running it; verify by reading instead).",
   "Never suggest fixing or extending something your own answer described as outside the scope of the latest request, pre-existing, or left over from an earlier turn: those are not follow-ups of this request.",
   "Scope gate, every prompt must: continue THIS conversation's latest request or an unresolved step of your last answer;",
   "stay inside this session's objective, project, files and side-effect boundary; still be needed (not done, not already running, not blocked on someone else).",
   "Never propose: cleanup, audits, deploys, PRs, restarts or cross-project work merely noticed on the way; anything learned only from memory or other sessions;",
-  "side effects (push, deploy, delete, send, publish) unless the user already authorized them (suggest review, dry-run or preview instead); vague prompts like continue or what next.",
+  "side effects (push, deploy, delete, send, publish) unless the user already authorized them, in this conversation or in their standing instructions (suggest review, dry-run or preview instead); vague prompts like continue or what next.",
   "Each prompt: in the language of the user's latest request (with full diacritics where the language has them), imperative, at most 140 characters not counting file paths, complete and sendable verbatim,",
   "naming the exact object (write the full absolute path of any file from this conversation, never a bare name or a partial path); no placeholders, ellipses, quotes, backticks, brackets or URLs with a scheme. Phrase them independently so several can be sent together.",
 ].join("\n")
@@ -62,14 +65,16 @@ const plural = (n, one, many) => n + " " + (n === 1 ? one : many)
 export const STRINGS = {
   en: {
     tags: { VERIFY: "verify", NEXT: "next", HANDOFF: "handoff", INPUT: "answer", ASK: "question", START: "starter" },
-    header: "↳ Suggested next — click a row to add it to the input box (several = do them together)",
+    header: "↳ Suggested next — click a row to add it to the input box (several = one job, done in order)",
     headerRestored: (age) => "↳ Suggestions from last time, " + age + " — click a row to add it to the input box",
     headerStarters: "↳ Your starters — click a row to add it to the input box · /fu no 1 removes one",
     headerAllDone: (n) => (n === 1 ? "↳ The suggestion is" : "↳ All " + n + " suggestions are") + " in the input box · /fu off to switch off",
     folded: (n) => "↳ Suggestions hidden (" + n + ") — click to show · /fu show · /fu off to switch off",
     toastCollapsed: (n) => plural(n, "suggestion", "suggestions") + " ready (the band is collapsed)",
-    insertAll: (n) => "  ⏎ Insert all " + n + " (do them together)",
-    insertRest: (n) => "  ⏎ Insert the " + n + " remaining (do them together)",
+    allDone: "✓ Finished: nothing left to do for this request",
+    doAll: "Do all of these in order. If one turns out unnecessary, say so and go on to the next. End with what is done and what is still open.",
+    insertAll: (n) => "  ⏎ Insert all " + n + " (one job, done in order)",
+    insertRest: (n) => "  ⏎ Insert the " + n + " remaining (one job, done in order)",
     insertedAll: (n) => "  ✓ All " + n + " inserted — review the input box, then Enter",
     hide: "  ✕ Hide · /fu no 2 drops a row · /fu ask digs deeper · /fu off",
     historyLine: (menus, sent, of) => "↳ Earlier suggestions (" + plural(menus, "menu", "menus") + ", latest: sent " + sent + "/" + of + ") — click to view · /fu log",
@@ -155,20 +160,23 @@ export const STRINGS = {
       queued: "a prompt you had typed was waiting to be sent",
       context: "a recent request is too long for the mod to keep track of everything it rules out",
       failed: "the model call for it failed",
+      done: "the request is finished, nothing is left to do",
       silent: "the model had nothing worth suggesting (/fu ask gets questions to dig deeper)",
       filtered: "the checks removed every row",
     },
   },
   vi: {
     tags: { VERIFY: "kiểm chứng", NEXT: "bước tiếp", HANDOFF: "bàn giao", INPUT: "trả lời", ASK: "hỏi thêm", START: "mở đầu" },
-    header: "↳ Gợi ý tiếp theo — bấm dòng để thêm vào ô nhập (nhiều dòng = làm cùng lúc)",
+    header: "↳ Gợi ý tiếp theo — bấm dòng để thêm vào ô nhập (nhiều dòng = làm trọn, theo thứ tự)",
     headerRestored: (age) => "↳ Gợi ý từ lần trước, " + age + " — bấm dòng để thêm vào ô nhập",
     headerStarters: "↳ Câu mở đầu của bạn — bấm dòng để thêm vào ô nhập · /fu no 1 để xóa một câu",
     headerAllDone: (n) => "↳ Đã thêm hết " + n + " gợi ý vào ô nhập · /fu off tắt hẳn",
     folded: (n) => "↳ Gợi ý đang ẩn (" + n + ") — bấm để hiện lại · /fu show · /fu off để tắt hẳn",
     toastCollapsed: (n) => n + " gợi ý mới (khung gợi ý đang thu gọn)",
-    insertAll: (n) => "  ⏎ Chèn tất cả " + n + " gợi ý (làm cùng lúc)",
-    insertRest: (n) => "  ⏎ Chèn " + n + " gợi ý còn lại (làm cùng lúc)",
+    allDone: "✓ Đã xong: yêu cầu này không còn việc nào cần làm tiếp",
+    doAll: "Làm hết các việc sau theo thứ tự. Việc nào đã thừa thì nói rõ rồi làm việc kế tiếp. Cuối cùng báo việc nào đã xong, việc nào còn lại.",
+    insertAll: (n) => "  ⏎ Chèn tất cả " + n + " gợi ý (làm trọn, theo thứ tự)",
+    insertRest: (n) => "  ⏎ Chèn " + n + " gợi ý còn lại (làm trọn, theo thứ tự)",
     insertedAll: (n) => "  ✓ Đã chèn tất cả " + n + " gợi ý — xem lại ô nhập rồi Enter",
     hide: "  ✕ Ẩn gợi ý · /fu no 2 bỏ dòng · /fu ask hỏi sâu · /fu off tắt",
     historyLine: (menus, sent, of) => "↳ Gợi ý đã đưa (" + menus + " lượt, gần nhất: gửi " + sent + "/" + of + ") — bấm để xem · /fu log",
@@ -254,6 +262,7 @@ export const STRINGS = {
       queued: "prompt bạn gõ sẵn đang chờ gửi",
       context: "một yêu cầu gần đây quá dài để mod theo dõi hết những điều bạn cấm",
       failed: "lượt gọi model để lấy gợi ý bị lỗi",
+      done: "yêu cầu đã xong, không còn việc nào cần làm",
       silent: "model không thấy có gì đáng gợi ý (/fu ask để lấy câu hỏi đào sâu)",
       filtered: "bộ lọc đã bỏ hết các dòng",
     },
@@ -456,35 +465,9 @@ async function dropMissingPaths($, items) {
   return kept
 }
 
-// ---- De-duplication against the answer (v0.8) -------------------------------------------------------------------
-// When the answer already lists the same next steps (a numbered or bulleted list), repeating them in the band is
-// noise. A suggestion is dropped when almost all of its words already appear together in ONE list line of the answer.
-const DUP_OVERLAP = 0.8
-const MIN_WORDS_FOR_DUP = 4
-
 function wordSet(text) {
   const words = String(text ?? "").toLowerCase().normalize("NFC").split(/[^\p{L}\p{N}_./\\:-]+/u).filter((w) => w.length > 1)
   return new Set(words)
-}
-
-export function answerListLines(answer) {
-  return String(answer ?? "").split("\n")
-    .filter((l) => /^\s*(?:[-*•]|\d+[.)])\s+\S/.test(l))
-    .map((l) => l.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, ""))
-}
-
-export function dropCoveredByAnswer(items, answer) {
-  const lines = answerListLines(answer).map(wordSet)
-  if (!lines.length) return items
-  return items.filter((item) => {
-    const words = wordSet(item.text)
-    if (words.size < MIN_WORDS_FOR_DUP) return true
-    return !lines.some((lw) => {
-      let hit = 0
-      for (const w of words) if (lw.has(w)) hit += 1
-      return hit / words.size >= DUP_OVERLAP
-    })
-  })
 }
 
 // ---- User constraints (v0.9) --------------------------------------------------------------------------------------
@@ -807,11 +790,13 @@ export function parseLine(line) {
   return label ? { tag, text, label } : { tag, text }
 }
 
+// The answer that ends the menus, also with a reason after it ("DONE: all checks passed"). Rows beside it win.
+const DONE_LINE = /^\W*DONE\b/m
 export function parsePrompts(raw) {
   const seen = new Set()
   const out = []
   for (const line of String(raw ?? "").split("\n")) {
-    if (/^\s*```/.test(line)) continue // a code fence, with or without a language name
+    if (/^\s*```/.test(line) || DONE_LINE.test(line)) continue // a code fence, with or without a language name
     const item = parseLine(line)
     if (!item || seen.has(item.text)) continue
     seen.add(item.text)
@@ -891,6 +876,8 @@ let endedSid = ""
 let noMenu = null
 // Prompts the user typed while a turn was running that have not entered it: each will start a turn of its own.
 let typedAhead = 0
+// How many menus in a row were sent whole, up to the latest prompt. Memory only: a reload starts at 0.
+let rounds = 0
 
 // Helpers take `$` as an argument; the mods validator only allows that for top-level function declarations.
 async function redraw($) {
@@ -1048,6 +1035,7 @@ async function syncMarks($, text) {
 // Everything that belongs to one conversation, for /fu forget and for a /clear or /resume.
 function resetConversation() {
   moveOn()
+  rounds = 0
   last = []
   held = []
   used = new Set()
@@ -1384,6 +1372,18 @@ function tuningHint(t) {
   return lines.length ? "\n" + lines.join("\n") : ""
 }
 
+// Whether a sent prompt carries every row of the menu. Someone who always takes every row is led on for as long as rows
+// keep coming, so the model has to know that this answer came out of its own menus.
+export function isWholeMenu(menu, submitted) {
+  const text = normText(submitted)
+  return menu.length > 0 && menu.every((it) => it.tag !== "START" && it.tag !== "ASK" && text.includes(normText(it.text)))
+}
+
+function roundsHint(n) {
+  if (n < 2) return ""
+  return "\nThe user has sent your last " + n + " menus whole, one after another. A line now has to name something the last answer left failed, unfinished or unproven; do not ask to check again what it already checked, nor for extra polish. Otherwise answer DONE."
+}
+
 // Append `parts` to whatever is already in the input box (one per line) instead of replacing it.
 // `prompt.read()` resolves { text, cursor }; `prompt.fill` with mode "append" keeps the draft and adds after it.
 // Resolves to "filled"; "copied" when the app draws its own input box, out of a mod's reach, and the clipboard took the
@@ -1421,6 +1421,8 @@ async function addIndexes($, indexes, surface) {
   const fresh = indexes.filter((i) => last[i] !== undefined && (!used.has(i) || !inDraft(draft, last[i])))
   if (!fresh.length) return "filled"
   const parts = fresh.length === 1 ? [last[fresh[0]].text] : fresh.map((i, n) => (n + 1) + ". " + last[i].text)
+  // The whole menu goes in as one job with an end: the answer says what is left, which the next menu is written from.
+  if (fresh.length > 1 && fresh.length === last.length && !last.some((it) => it.tag === "ASK" || it.tag === "START")) parts.unshift(L().doAll)
   const outcome = await addToDraft($, parts, surface)
   if (outcome === "refused" || outcome === "no-box" || last !== menu) return outcome
   const counts = []
@@ -1432,7 +1434,8 @@ async function addIndexes($, indexes, surface) {
     last[i].isTaken = true // a kept row comes back in later menus but was shown, and is counted, once
     counts.push(["used", last[i].tag])
     // Self-tuning learns from the order the model chose: not from questions, nor from a menu that kept rows push down.
-    if (!last[0].held && last[i].tag !== "ASK") counts.push(["pos", String(i)])
+    // In a menu of one or two rows every pick is a top row, which says nothing about how long a menu should be.
+    if (last.length > 2 && !last[0].held && last[i].tag !== "ASK") counts.push(["pos", String(i)])
     if (last[i].text.startsWith("/")) counts.push(["slash", "used"])
   }
   bump($, counts)
@@ -1570,7 +1573,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false) {
   const known = commands ? knownCommandNames(commands) : null
   const skills = commands && !isAsk ? pickSkills(commands, latest + "\n" + answer.slice(-1500)) : ""
   const kept = held.length ? "\nAlready on the menu, never output these again, reworded or not: " + held.map((it) => JSON.stringify(it.text)).join("; ") : ""
-  const rules = (isAsk ? ASK_RULES : RULES + tuningHint(tuning)) + anchor + skillsHint(skills) + steeringHint(style, avoid) + kept
+  const rules = (isAsk ? ASK_RULES : RULES + tuningHint(tuning) + roundsHint(rounds)) + anchor + skillsHint(skills) + steeringHint(style, avoid) + kept
   if (debug === "1") { try { $.ui.log("followup-suggest: command.list=" + (commands ? commands.length : "unreadable") + " described=" + (skills ? skills.split(String.fromCharCode(10)).length : 0)) } catch (err) { /* debug aid only */ } }
 
   let source = "fork"
@@ -1637,7 +1640,6 @@ async function makeMenu($, answer, mine, debug, isAsk = false) {
     keep("missing", await dropMissingPaths($, items))
     if (epoch !== mine) return null // grounding is asynchronous too; forget/new prompts still invalidate it
     keep("checked", dropAlreadyChecked(items, turnChecks))
-    keep("covered", dropCoveredByAnswer(items, answer))
     keep("forbidden", dropForbidden(items, forbiddenVerbs(recentUser.join("\n"))))
     keep("offTopic", dropOffTopic(items, latest, turnChecks))
     keep("unknown", dropUnknownCommands(items, known))
@@ -1647,7 +1649,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false) {
     if (epoch !== mine) return null
     const room = Math.min(isAsk ? Number(rowLimit) || MAX_ITEMS : tuning.maxItems, MAX_ITEMS - held.length)
     const rows = items.filter((it) => !held.some((h) => normText(h.text) === normText(it.text))).slice(0, room)
-    if (!rows.length) noMenu = parsed.length ? { why: "filtered", dropped } : { why: "silent" }
+    if (!rows.length) noMenu = parsed.length ? { why: "filtered", dropped } : { why: source === "fork" && DONE_LINE.test(text) ? "done" : "silent" } // Haiku saw only the final answer
     if (!rows.length && isAsk) return null // no question to ask is no reason to take the menu on screen away
     // A notification turn kept the previous menu on screen: it goes into the history before the new one replaces it.
     archiveCurrent()
@@ -1657,7 +1659,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false) {
     collapsed = false
     menuAt = Date.now()
     restored = false
-    const counts = rows.length ? rows.map((item) => ["shown", item.tag]) : [["silent", "n"]]
+    const counts = rows.length ? rows.map((item) => ["shown", item.tag]) : [["silent", "n"], ...(noMenu.why === "done" ? [["silent", "done"]] : [])]
     for (const item of rows) if (item.text.startsWith("/")) counts.push(["slash", "shown"])
     if (skills) counts.push(["slash", "offered"]) // turns in which at least one skill was described to the model
     const spent = cost
@@ -1726,7 +1728,9 @@ export function register(on, options) {
       enabled = false
       held = []
       moveOn()
+      noMenu = null
       await clear($)
+      await redraw($) // clear() draws nothing when there was no menu, but the finished line may be up
       persist($)
       return { text: L().off }
     }
@@ -1914,7 +1918,7 @@ export function register(on, options) {
       const mine = epoch
       const r = await track(makeMenu($, lastAnswer, mine, debug, word === "ask" || word === "hỏi"))
       if (r) return r
-      return epoch !== mine || !noMenu ? {} : { text: noMenu.why === "filtered" ? whyLine().trim() : L().nowSilent }
+      return epoch !== mine || !noMenu ? {} : { text: noMenu.why === "filtered" || noMenu.why === "done" ? whyLine().trim() : L().nowSilent }
     }
     if (!last.length) return { text: enabled ? L().noSuggestions + whyLine() : L().isOff }
     const picked = pickIndexes(e.args, last.length)
@@ -1947,6 +1951,8 @@ export function register(on, options) {
       }
     } catch (err) { /* ignore */ }
     // A skill or prompt command clears the menu too (it starts a model turn): archive it, so a sent /skill row counts as sent.
+    if (isWholeMenu(last, e.text)) rounds += 1
+    else if (!e.command) rounds = 0
     releaseSent(e.text)
     try { await clear($, true, e.text) } catch (err) { /* ignore */ }
     persist($)
@@ -1963,6 +1969,10 @@ export function register(on, options) {
     typedAhead = 0 // the waiting prompt has started its turn (or several entered as one)
     const auto = autoTurn
     autoTurn = false
+    if (noMenu?.why === "done") { // work goes on, also when a notification started it
+      noMenu = null
+      await redraw($)
+    }
     if (auto) return next(e)
     moveOn()
     noMenu = null
@@ -2031,7 +2041,10 @@ export function register(on, options) {
     if (props.view && props.view.agentId) return theirs
     const cols = props.bodyColumns
     const past = historyNodes($, Text, Button, !last.length, cols)
-    if (!last.length) return past.length ? Box({ flexDirection: "column", children: [...past, theirs] }) : theirs
+    if (!last.length) {
+      const done = noMenu?.why === "done" ? [Text({ color: "success", children: [fit(T.allDone, cols - 4)] })] : []
+      return done.length || past.length ? Box({ flexDirection: "column", children: [...done, ...past, theirs] }) : theirs
+    }
     if (collapsed) {
       const folded = Button({
         key: "fu-show",
