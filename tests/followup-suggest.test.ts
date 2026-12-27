@@ -661,6 +661,54 @@ test('NONE, and a DONE from Haiku which saw only the last answer, claim nothing'
   expect(b).not.toContain('DONE')
 })
 
+const GOAL = '/goal ' + STRINGS.vi.goalLead + '\n1. Chạy lại toàn bộ test của thay đổi này\n2. Xem diff của file cấu hình\n3. '
+const buttonsOf = async ($: any) => {
+  const found: Record<string, any> = {}
+  const walk = (n: any) => { if (n && typeof n === 'object') { if (n.type === 'Button') found[n.props.key] = n.props; (n.children ?? []).forEach(walk) } }
+  walk(await $.ui.render({ component: 'AbovePrompt', surface: 'terminal', props: {} }))
+  return found
+}
+
+test('9 turns the whole menu into one /goal with a turn limit, which the next menu takes as the request', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect((await buttonsOf($))['fu-goal'].hotkey).toBe('9')
+  await $.command.run({ command: 'fu', args: 'goal' })
+  expect(seen.draft!.startsWith(GOAL)).toBe(true)
+  expect(seen.draft).toContain('dừng sau 20 lượt')
+  expect((await buttonsOf($))['fu-goal']).toBeUndefined()
+  await $.prompt.submit({ text: seen.draft!, command: 'goal' } as any)
+  await $.turn.start({ turnId: 'g' })
+  const recent = (seen.store['band:test-session'] as any).recentUser
+  expect(recent[recent.length - 1].startsWith(STRINGS.vi.goalLead)).toBe(true)
+})
+
+test('/goal is refused when the box holds a draft, and is not offered for one row, questions or a part of a menu', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  seen.draft = 'đang gõ dở'
+  await $.command.run({ command: 'fu', args: 'goal' })
+  expect(seen.draft).toBe('đang gõ dở')
+  expect(seen.toasts).toContain(STRINGS.vi.goalBusy)
+  seen.draft = ''
+  await $.command.run({ command: 'fu', args: '1' })
+  expect((await buttonsOf($))['fu-goal']).toBeUndefined()
+})
+
+test('one row gets no /goal, and /fu goal says why', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: Chạy lại toàn bộ test của thay đổi này', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect((await buttonsOf($))['fu-goal']).toBeUndefined()
+  expect(JSON.stringify(await $.command.run({ command: 'fu', args: 'goal' }))).toContain(STRINGS.vi.goalNone)
+  expect(seen.draft ?? '').toBe('')
+})
+
 test('after two menus sent whole in a row the model is told to stop unless something is left', async ($, on) => {
   const seen = fresh()
   stubs(on, THREE, null, seen)

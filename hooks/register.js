@@ -51,6 +51,7 @@ const MAX_INPUT_CHARS = 3500
 const MAX_ITEMS = 5
 const FORK_TIMEOUT_MS = 60000
 const MAX_STYLE_CHARS = 300
+const GOAL_TURNS = 20 // Claude Code's /goal has no limit of its own: the condition states one
 const MAX_AVOID = 10 // dismissed rows the model is told to avoid; each one rides along in every later model call
 const MAX_STARTERS = MAX_ITEMS // each needs a digit key
 const MAX_HELD = MAX_ITEMS - 1 // a new menu always has room for one row of its own
@@ -73,6 +74,10 @@ export const STRINGS = {
     toastCollapsed: (n) => plural(n, "suggestion", "suggestions") + " ready (the band is collapsed)",
     allDone: "✓ Finished: nothing left to do for this request",
     doAll: "Do all of these in order. If one turns out unnecessary, say so and go on to the next. End with what is done and what is still open.",
+    goalLead: "Every step below is finished, in order, or is reported as not needed or as blocked on something only I can give, each with its proof in this conversation. Or stop after " + GOAL_TURNS + " turns.",
+    goalAll: (n) => "  ⟳ Keep going until all " + n + " are finished (/goal, up to " + GOAL_TURNS + " turns)",
+    goalBusy: "/goal has to start the input box: send or clear what is in it first",
+    goalNone: "there is no menu of two or more steps to turn into a /goal",
     insertAll: (n) => "  ⏎ Insert all " + n + " (one job, done in order)",
     insertRest: (n) => "  ⏎ Insert the " + n + " remaining (one job, done in order)",
     insertedAll: (n) => "  ✓ All " + n + " inserted — review the input box, then Enter",
@@ -94,7 +99,7 @@ export const STRINGS = {
     rowsSet: (n) => "at most " + plural(n, "row", "rows") + " per menu from the next answer (/fu rows auto to undo).",
     reset: "statistics and automatic adjustments cleared.",
     noSuggestions: "no suggestions yet.",
-    usage: (n, hidden) => "use /fu 1, /fu 2 3, /fu all, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu limit 90, /fu off or /fu stats (" + plural(n, "suggestion", "suggestions") + " now" + (hidden ? ", hidden" : "") + ").",
+    usage: (n, hidden) => "use /fu 1, /fu 2 3, /fu all, /fu goal, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu limit 90, /fu off or /fu stats (" + plural(n, "suggestion", "suggestions") + " now" + (hidden ? ", hidden" : "") + ").",
     langSet: { en: "UI language: English.", vi: "UI language: Vietnamese (tiếng Việt).", auto: "UI language: automatic (follows your latest prompt)." },
     langHelp: (now) => "use /fu lang en, /fu lang vi or /fu lang auto. Now: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "shown " + shown + " suggestions, you used " + taken + " (" + pct + "%), silent in " + silent + " turns. By type (used/shown): " + byTag + ". "
@@ -175,6 +180,10 @@ export const STRINGS = {
     toastCollapsed: (n) => n + " gợi ý mới (khung gợi ý đang thu gọn)",
     allDone: "✓ Đã xong: yêu cầu này không còn việc nào cần làm tiếp",
     doAll: "Làm hết các việc sau theo thứ tự. Việc nào đã thừa thì nói rõ rồi làm việc kế tiếp. Cuối cùng báo việc nào đã xong, việc nào còn lại.",
+    goalLead: "Mọi việc dưới đây đã xong, theo thứ tự, hoặc được báo rõ là đã thừa hay đang chờ thứ chỉ tôi mới cho được, việc nào cũng có bằng chứng trong cuộc trò chuyện này. Hoặc dừng sau " + GOAL_TURNS + " lượt.",
+    goalAll: (n) => "  ⟳ Tự làm đến khi xong cả " + n + " việc (/goal, tối đa " + GOAL_TURNS + " lượt)",
+    goalBusy: "/goal phải đứng đầu ô nhập: hãy gửi hoặc xóa chữ đang có trước",
+    goalNone: "chưa có menu từ hai việc trở lên để chuyển thành /goal",
     insertAll: (n) => "  ⏎ Chèn tất cả " + n + " gợi ý (làm trọn, theo thứ tự)",
     insertRest: (n) => "  ⏎ Chèn " + n + " gợi ý còn lại (làm trọn, theo thứ tự)",
     insertedAll: (n) => "  ✓ Đã chèn tất cả " + n + " gợi ý — xem lại ô nhập rồi Enter",
@@ -196,7 +205,7 @@ export const STRINGS = {
     rowsSet: (n) => "mỗi lượt tối đa " + n + " dòng gợi ý, từ câu trả lời tiếp theo (/fu rows auto để trả về tự động).",
     reset: "đã xóa thống kê và mọi điều chỉnh tự động.",
     noSuggestions: "chưa có gợi ý nào.",
-    usage: (n, hidden) => "dùng /fu 1, /fu 2 3, /fu all, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu limit 90, /fu off hoặc /fu stats (hiện có " + n + " gợi ý" + (hidden ? ", đang ẩn" : "") + ").",
+    usage: (n, hidden) => "dùng /fu 1, /fu 2 3, /fu all, /fu goal, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu limit 90, /fu off hoặc /fu stats (hiện có " + n + " gợi ý" + (hidden ? ", đang ẩn" : "") + ").",
     langSet: { en: "ngôn ngữ giao diện: tiếng Anh (English).", vi: "ngôn ngữ giao diện: tiếng Việt.", auto: "ngôn ngữ giao diện: tự động (theo prompt mới nhất của bạn)." },
     langHelp: (now) => "dùng /fu lang en, /fu lang vi hoặc /fu lang auto. Hiện: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "đã hiện " + shown + " gợi ý, bạn dùng " + taken + " (" + pct + "%), im lặng " + silent + " lượt. Theo loại (dùng/hiện): " + byTag + ". "
@@ -1413,16 +1422,20 @@ export async function addToDraft($, parts, surface) {
 
 // Add suggestions by index. One suggestion goes in as plain text; several go in as a numbered list so Claude
 // reads them as a set of tasks to do together.
-async function addIndexes($, indexes, surface) {
+async function addIndexes($, indexes, surface, asGoal) {
   // A row already in the box is skipped; a checked row whose text has left the box (cleared, edited away) goes in again.
   const menu = last
   const draft = await draftText($)
   if (last !== menu) return "filled" // another menu took its place meanwhile: these numbers mean other rows now
+  if (asGoal && draft) { // a command only runs from the start of the box, and the draft is not this mod's to move
+    try { await $.ui.toast(L().goalBusy) } catch (err) { /* only a courtesy */ }
+    return "refused"
+  }
   const fresh = indexes.filter((i) => last[i] !== undefined && (!used.has(i) || !inDraft(draft, last[i])))
   if (!fresh.length) return "filled"
   const parts = fresh.length === 1 ? [last[fresh[0]].text] : fresh.map((i, n) => (n + 1) + ". " + last[i].text)
   // The whole menu goes in as one job with an end: the answer says what is left, which the next menu is written from.
-  if (fresh.length > 1 && fresh.length === last.length && !last.some((it) => it.tag === "ASK" || it.tag === "START")) parts.unshift(L().doAll)
+  if (fresh.length > 1 && fresh.length === last.length && canBeGoal()) parts.unshift(asGoal ? "/goal " + L().goalLead : L().doAll)
   const outcome = await addToDraft($, parts, surface)
   if (outcome === "refused" || outcome === "no-box" || last !== menu) return outcome
   const counts = []
@@ -1444,12 +1457,15 @@ async function addIndexes($, indexes, surface) {
   return outcome
 }
 
+// A whole menu of steps can become one built-in /goal: Claude Code then goes on by itself until every step is accounted for.
+const canBeGoal = () => last.length > 1 && !last.some((it) => it.tag === "ASK" || it.tag === "START")
+
 // Rows picked by number from the keyboard: what the command answers, and whether the text went anywhere.
-async function takeRows($, picked) {
+async function takeRows($, picked, asGoal) {
   const folded = collapsed
   collapsed = false // picking from the keyboard opens a folded band so the check marks are visible
   const texts = picked.map((i) => last[i].text)
-  const outcome = await addIndexes($, picked)
+  const outcome = await addIndexes($, picked, undefined, asGoal)
   const isTaken = outcome === "filled" || outcome === "copied"
   if (!isTaken) collapsed = folded // nothing went in: leave the band as it was
   // The text is printed after a copy too: a command does not say which of several surfaces it was typed on.
@@ -1921,6 +1937,7 @@ export function register(on, options) {
       return epoch !== mine || !noMenu ? {} : { text: noMenu.why === "filtered" || noMenu.why === "done" ? whyLine().trim() : L().nowSilent }
     }
     if (!last.length) return { text: enabled ? L().noSuggestions + whyLine() : L().isOff }
+    if (word === "goal") return canBeGoal() ? (await takeRows($, last.map((_, i) => i), true)).reply : { text: L().goalNone }
     const picked = pickIndexes(e.args, last.length)
     if (!picked.length) return { text: L().usage(last.length, collapsed) }
     return (await takeRows($, picked)).reply
@@ -1951,8 +1968,12 @@ export function register(on, options) {
       }
     } catch (err) { /* ignore */ }
     // A skill or prompt command clears the menu too (it starts a model turn): archive it, so a sent /skill row counts as sent.
-    if (isWholeMenu(last, e.text)) rounds += 1
-    else if (!e.command) rounds = 0
+    if (isWholeMenu(last, e.text)) {
+      rounds += 1
+      // Sent as a /goal, the menu is a command to Claude Code but the user's request to the next menu.
+      const goal = /^\s*\/goal\s+(\S[\s\S]*)/.exec(String(e.text || ""))
+      if (goal && enabled) rememberUserText(goal[1])
+    } else if (!e.command) rounds = 0
     releaseSent(e.text)
     try { await clear($, true, e.text) } catch (err) { /* ignore */ }
     persist($)
@@ -2112,6 +2133,16 @@ export function register(on, options) {
           onPress: async (press) => { await addIndexes($, last.map((_, i) => i), press?.surface) },
         })]
       : []
+    // Shown while the whole menu is still to be taken: a goal of half a menu would call the job finished too early.
+    const goal = canBeGoal() && !used.size
+      ? [Button({
+          key: "fu-goal",
+          hotkey: "9",
+          label: fit(T.goalAll(last.length), cols - 3),
+          plain: true,
+          onPress: async (press) => { await addIndexes($, last.map((_, i) => i), press?.surface, true) },
+        })]
+      : []
     const hide = Button({
       key: "fu-hide",
       label: fit(T.hide, cols),
@@ -2125,10 +2156,10 @@ export function register(on, options) {
           last[0].tag === "START" && !last[0].held ? T.headerStarters
             : restored && Date.now() - menuAt >= FRESH_MS ? T.headerRestored(T.ago(Math.floor((Date.now() - menuAt) / 60000)))
               : T.header, cols - 4)] })
-    // With `maxRows` too small for everything, drop the least important lines first (Hide, insert-all, title), then the last rows.
-    let lines = [title, ...rows, ...all, hide]
+    // With `maxRows` too small for everything, drop the least important lines first (goal, Hide, insert-all, title), then the last rows.
+    let lines = [title, ...rows, ...all, ...goal, hide]
     const cap = Number.isFinite(props.maxRows) && props.maxRows > 0 ? props.maxRows : Infinity
-    for (const drop of [hide, ...all, title]) if (lines.length > cap) lines = lines.filter((l) => l !== drop)
+    for (const drop of [...goal, hide, ...all, title]) if (lines.length > cap) lines = lines.filter((l) => l !== drop)
     lines = lines.slice(0, cap)
     // Drawn over the Hide line, and over insert-all when it takes two lines: nothing moves under the pointer. A tip stays
     // while the pointer is on it, so it never covers the button right under its row: the last row's tip takes one line,
