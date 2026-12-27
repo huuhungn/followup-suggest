@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { isWholeMenu, pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, forbiddenVerbs, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
+import { isWholeMenu, habitualLead, pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, forbiddenVerbs, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
 
 type Seen = {
   forkCalls: number; haikuCalls: number; draft: string; fills: string[]; attended?: string; forkThrows?: boolean
@@ -3984,4 +3984,202 @@ test('the footer names the row and question commands and fits 70 cells in both l
     for (const command of ['/fu no 2', '/fu ask', '/fu off']) expect(STRINGS[lang].hide).toContain(command)
     expect(STRINGS[lang].hide).not.toContain('/fu show')
   }
+})
+
+const LEAD = 'Dùng stack của tôi, làm hết các phần còn lại,.... giúp tôi'
+
+test('/fu lead: the own line opens Insert all, also over a single row, and leaves with /fu lead off', async ($, on) => {
+  const seen = fresh()
+  stubs(on, [THREE, 'NEXT: Xem diff của file cấu hình'], null, seen)
+  await start($)
+  expect((await fu($, 'lead')).text).toContain('chưa có câu dẫn riêng')
+  expect((await fu($, 'lead mine')).text).toContain('chưa thấy câu mở đầu nào')
+  expect((await fu($, 'lead ' + 'x'.repeat(501))).text).toContain('tối đa 500')
+  expect(seen.store['lead']).toBeUndefined()
+  await fu($, 'lead ' + LEAD)
+  expect(seen.store['lead']).toBe(LEAD)
+  await answered($)
+  expect(await band($)).toContain('tất cả 3 gợi ý dưới câu dẫn của bạn')
+  await fu($, 'all')
+  expect(seen.draft).toBe(LEAD + '\n1. Chạy lại toàn bộ test của thay đổi này\n2. Xem diff của file cấu hình\n3. Chuẩn bị mô tả PR cho nhánh hiện tại')
+  await send($, seen.draft)
+  seen.draft = ''
+  await answered($)
+  expect(await band($)).toContain('Chèn gợi ý này dưới câu dẫn')
+  await fu($, '1')
+  expect(seen.draft).toBe('Xem diff của file cấu hình') // a row picked by its number stays a row
+  expect(await band($)).not.toContain('fu-all')
+  seen.draft = ''
+  await fu($, 'all')
+  expect(seen.draft).toBe(LEAD + '\nXem diff của file cấu hình')
+  await fu($, 'lead off')
+  expect(seen.store['lead']).toBeUndefined()
+  expect(await band($)).not.toContain('câu dẫn')
+})
+
+test('Insert all adds no opening line when the own one is in the box already; /fu goal and questions never get it', async ($, on) => {
+  const seen = fresh()
+  stubs(on, [THREE, 'ASK: Vì sao hàm parse hỏng?\nASK: Cấu hình cũ còn dùng ở đâu?'], null, seen)
+  seen.store['lead'] = LEAD
+  await start($)
+  await answered($)
+  await fu($, 'goal')
+  expect(seen.draft).toContain('/goal ')
+  expect(seen.draft).not.toContain(LEAD)
+  seen.draft = LEAD
+  await fu($, 'all')
+  expect(seen.draft).toBe(LEAD + '\n1. Chạy lại toàn bộ test của thay đổi này\n2. Xem diff của file cấu hình\n3. Chuẩn bị mô tả PR cho nhánh hiện tại')
+  seen.draft = ''
+  await fu($, 'ask')
+  expect(await band($)).not.toContain('câu dẫn')
+  await fu($, 'all')
+  expect(seen.draft).not.toContain(LEAD)
+})
+
+test('a first line sent in three sessions is offered once as the opening line, and /fu lead mine takes it', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  const old = (text: string) => ({ at: Date.now(), last: [], history: [{ at: Date.now(), items: [{ tag: 'NEXT', text: 'Việc cũ', state: 'sent' }] }], recentUser: ['Sửa lỗi', text] })
+  seen.store['bands'] = ['band:a', 'band:b']
+  seen.store['band:a'] = old(LEAD + '\n1. Việc a')
+  seen.store['band:b'] = old(LEAD)
+  await start($)
+  await send($, LEAD + '\nViệc c')
+  await allSaved($)
+  await answered($)
+  expect(seen.toasts?.length).toBe(1)
+  expect(seen.toasts?.[0]).toContain('/fu lead mine')
+  expect(seen.store['lead']).toBeUndefined()
+  expect(await band($)).not.toContain('câu dẫn')
+  await send($, 'Tiếp')
+  await answered($)
+  expect(seen.toasts?.length).toBe(1)
+  expect((await fu($, 'lead')).text).toContain(LEAD)
+  await fu($, 'lead mine')
+  expect(seen.store['lead']).toBe(LEAD)
+  await fu($, 'lead off')
+  await fu($, 'forget')
+  expect((await fu($, 'lead mine')).text).toContain('chưa thấy câu mở đầu nào')
+})
+
+test('/fu lead mine finds the line in a session that has saved nothing yet, and a starter is no opening line', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  seen.store['bands'] = ['band:a', 'band:b', 'band:c']
+  for (const k of ['a', 'b', 'c']) seen.store['band:' + k] = { at: Date.now(), last: [], held: [], history: [], enabled: false, recentUser: [LEAD, 'Đọc AGENTS.md rồi tóm tắt việc đang dở'] }
+  seen.store['starters'] = ['Đọc AGENTS.md rồi tóm tắt việc đang dở']
+  await start($)
+  expect((await fu($, 'lead')).text).toContain(LEAD)
+  await fu($, 'lead mine')
+  expect(seen.store['lead']).toBe(LEAD)
+  expect(habitualLead([['Đọc AGENTS.md rồi tóm tắt'], ['Đọc AGENTS.md rồi tóm tắt'], ['Đọc AGENTS.md rồi tóm tắt']], ['Đọc AGENTS.md rồi tóm tắt'])).toBe('')
+})
+
+test('an opening line that cannot be read for one menu stays as it was', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  seen.store['lead'] = LEAD
+  await start($)
+  expect((await fu($, 'lead')).text).toContain(LEAD)
+  seen.storeGetGate = async (key) => { if (key === 'lead') throw new Error('busy') }
+  await answered($)
+  expect(await band($)).toContain('dưới câu dẫn của bạn')
+})
+
+test('a limit in a starter the user wrote counts as their own words', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: Commit phần sửa hàm parse\nVERIFY: Chạy test của hàm parse', null, seen)
+  seen.store['starters'] = ['Xem diff của hàm parse, không commit']
+  await start($)
+  await band($)
+  await fu($, '1')
+  await send($, seen.draft)
+  seen.draft = ''
+  await answered($)
+  expect(await band($)).toContain('Chạy test của hàm parse')
+  expect(await band($)).not.toContain('Commit phần sửa')
+})
+
+test('an offer already made in an earlier session is not repeated', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  seen.store['leadTold'] = true
+  seen.store['bands'] = ['band:a', 'band:b']
+  for (const k of ['a', 'b']) seen.store['band:' + k] = { at: Date.now(), last: [], held: [], history: [], enabled: false, recentUser: [LEAD] }
+  await start($)
+  await send($, LEAD)
+  await allSaved($)
+  await answered($)
+  expect(seen.toasts ?? []).toEqual([])
+  expect((await fu($, 'lead')).text).toContain(LEAD)
+})
+
+test('habitualLead: once per session, latest sessions only, no short, tagged or built-in line', () => {
+  const at = (n: number, line: string) => Array.from({ length: n }, () => [line + '\nphần riêng'])
+  expect(habitualLead(at(3, LEAD))).toBe(LEAD)
+  expect(habitualLead(at(2, LEAD))).toBe('')
+  expect(habitualLead([[LEAD, LEAD, LEAD], [LEAD]])).toBe('')
+  expect(habitualLead([...at(5, LEAD), ...at(30, 'Tiếp tục')])).toBe('') // the habit is older than the last 30 sessions
+  for (const line of ['Tiếp tục đi', '[T3 Code: the agent in another thread sent this]', '<task-notification> a job ended', DO_ALL.trim(), STRINGS.en.goalLead, 'x'.repeat(501)]) expect(habitualLead(at(9, line))).toBe('')
+  expect(habitualLead([undefined, null, 'x', [1, null]] as any)).toBe('')
+})
+
+test('a limit inside a sent row binds that row only; the same words typed by the user still ban the step', async ($, on) => {
+  const seen = fresh()
+  const commit = 'NEXT: Commit phần sửa hàm parse'
+  stubs(on, ['VERIFY: Xem diff của hàm parse, không commit\nNEXT: Chạy test của hàm parse', commit], null, seen)
+  await start($)
+  await answered($)
+  await fu($, 'all')
+  await send($, seen.draft)
+  seen.draft = ''
+  await answered($)
+  expect(await band($)).toContain('Commit phần sửa')
+  await send($, 'Xem diff của hàm parse thôi, không commit')
+  await answered($)
+  expect(await band($)).not.toContain('Commit phần sửa')
+})
+
+test('a model with nothing to say leaves the menu on screen after /fu now, and starters through a notification turn', async ($, on) => {
+  const seen = fresh()
+  stubs(on, [THREE, 'NONE'], null, seen)
+  seen.store['starters'] = ['Việc a']
+  await start($)
+  await answered($)
+  expect((await fu($, 'now')).text).toContain('model chọn im lặng')
+  expect(await band($)).toContain('Xem diff của file cấu hình')
+  await fu($, 'starters')
+  await $.prompt.submit({ text: 'xong việc nền', isMeta: true, origin: { kind: 'task-notification' } })
+  await $.turn.start({ turnId: 'auto' })
+  await answered($)
+  expect(await band($)).toContain('Việc a')
+})
+
+test('a language or opening line set in another session reaches this one with its next menu', async ($, on) => {
+  const seen = blank()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await answered($)
+  expect(await band($)).toContain('Insert all 3 (one job')
+  seen.store['lang'] = 'vi'
+  seen.store['lead'] = LEAD
+  await send($, 'Continue with the parser')
+  await answered($)
+  expect(await band($)).toContain('dưới câu dẫn của bạn')
+  delete seen.store['lang']
+  await send($, 'Continue with the parser')
+  await answered($)
+  expect(await band($)).toContain('under your opening line')
+})
+
+test('a /goal typed while a turn runs waits like any prompt: no menu is paid for in between', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.prompt.submit({ text: '/goal clear', command: 'goal', turnId: 't1', wait: false, origin: { kind: 'composer' } })
+  await answered($)
+  expect(seen.forkCalls).toBe(1)
+  await $.prompt.submit({ text: '/goal Mọi test đều đạt', command: 'goal', turnId: 't1', wait: false, origin: { kind: 'composer' } })
+  await answered($)
+  expect(seen.forkCalls).toBe(1)
 })

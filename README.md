@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.6.1.
+Version 2.7.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -28,6 +28,9 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
 - A menu is meant to be the whole rest of the job: it names every step your request still needs that the model can already
   tell, in the order to do them, so you are not led on one step at a time. Insert all (or `0`, or `/fu all`) puts the
   rows in under one line that asks for them in order and for an answer that ends with what is done and what is still open.
+- `/fu lead <text>` replaces that one line with your own, for example the sentence you start such prompts with anyway. Then
+  a menu of one row has Insert all as well. Nothing is put above the rows when your line is already in the box. When the
+  same first line opened a prompt in at least 3 of your last 30 sessions, one toast points to `/fu lead mine`.
 - `9` (or `/fu goal`) puts the whole menu in as one built-in `/goal`: after you press Enter, Claude Code goes on by itself
   until every step is finished, not needed, or waiting for something only you can give. The goal also says to stop after
   8 turns, or after two turns that brought nothing new. Claude Code's own check decides when that is so; the mod counts
@@ -86,7 +89,9 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   - a row longer than 160 characters (file paths not counted) or 500 characters in all, or containing `...`, `…` or
     `[...]` (except a route segment such as `app/[id]/page.tsx`), is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
-    "không push") is dropped;
+    "không push") is dropped. Limits inside a suggested row that you sent bind that row only
+    (not in a prompt over 4000 characters, of which only parts are kept), and "do not use …" is left
+    to the model, which reads the whole prompt;
   - a verify row naming a file path that does not exist is dropped (up to six words after a space are tried as part
     of the path);
   - a verify row is dropped when the turn that just finished already checked every file it names after its last edit.
@@ -97,7 +102,6 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   - a next or handoff row naming a file is dropped as off-topic when your latest request does not mention that file and
     Claude did not read, run or change it (or a file in that folder) in the turn that just finished. A command counts
     for the absolute paths it names;
-  - a row that repeats at least 80% of the words of one list item of the answer is dropped (rows under 4 words are kept);
   - a `/command` row is kept only if the session has that command.
 - Rows that name a destructive, publishing or production action are **kept and marked with ⚠**, for example
   `2. [next] ⚠ Run git branch -D old-feature` (rows in `/fu log` carry the mark too). The check covers force push,
@@ -145,6 +149,7 @@ placeholder or a question, are not counted).
 | `/fu no 2`, `/fu no 1 3` | Remove rows from the band and keep them out of later menus: the model is told about the last 10 dismissed rows, and a row that comes back word for word is dropped. `/fu no clear` forgets them. Applies to all sessions. On a starter it deletes the starter instead |
 | `/fu now` | Ask for a fresh menu for the last finished answer: the way to get suggestions in manual mode, or to ask again. A prompt sent meanwhile discards it; while a menu is still being written it only says so. A row already in the input box keeps its ✓ in the new menu |
 | `/fu ask` | Ask for one to four questions about the last answer instead of next steps: why it holds, when it fails, what was left out. One model call, like `/fu now`. They replace the menu on screen; when the model has no question, that menu stays |
+| `/fu lead <text>`, `/fu lead mine`, `/fu lead off` | Your own line (at most 500 characters) above the rows that Insert all adds; `mine` takes the first line you send most often, `off` goes back to the built-in one. `/fu lead` alone shows it. `/fu goal` keeps its own opening. Applies to all sessions |
 | `/fu starters` | Show your saved opening prompts. `/fu starters add <text>` or `/fu starters add 2` (row 2 of the menu) saves one, five at most; `/fu starters clear` removes them all. Applies to all sessions |
 | `/fu hide`, `/fu show` | Fold the band into one line, or open it again |
 | `/fu log` | Show or hide the last 3 menus and what happened to each row: ➤ sent, ✎ inserted but changed or not sent, unused (10 are kept) |
@@ -155,7 +160,7 @@ placeholder or a question, are not counted).
 | `/fu lang en\|vi\|auto` | Pin the UI language, or follow your latest prompt (default). Applies to all sessions |
 | `/fu rows 1-5\|auto` | Set the most rows a menu may have, or let the mod decide. Applies to all sessions |
 | `/fu stats`, `/fu tune` | Usage numbers and what the menus cost (the line ends with On. or Off.), and the automatic adjustments they caused |
-| `/fu reset` | Clear the usage statistics, which also clears the automatic adjustments. Row limit, language, manual mode, usage limit, style, starters and dismissed rows are kept |
+| `/fu reset` | Clear the usage statistics, which also clears the automatic adjustments. Row limit, language, manual mode, usage limit, style, opening line, starters and dismissed rows are kept |
 | `/fu forget` | Delete every stored menu, kept row, history, recent prompt and dismissed row, for all sessions. Statistics, settings and starters are kept |
 
 Clicking a row, the insert-all line or the folded line does the same as the matching command. Any other argument shows
@@ -167,7 +172,7 @@ on screen; `/fu off` avoids it.
 
 Vietnamese aliases: `tắt` (off), `bật` (on), `ẩn` (hide), `hiện` (show), `lịch sử` (log), `thống kê` (stats),
 `điều chỉnh` (tune), `dòng N|tự-động` (rows), `ngôn-ngữ` (lang), `quên` (forget), `tất cả` (all), `bỏ` (no),
-`ngay` (now), `hỏi` (ask), `rồi` (then), `mở-đầu` (starters; `thêm` for add), `hạn-mức` (limit), `thủ-công` (manual), `tự-động` (auto), `kiểu` (style). A ✓ on a row means its
+`ngay` (now), `hỏi` (ask), `rồi` (then), `mở-đầu` (starters; `thêm` for add), `hạn-mức` (limit), `thủ-công` (manual), `tự-động` (auto), `kiểu` (style), `câu-dẫn` (lead; `của-tôi` for mine). A ✓ on a row means its
 text is in the input box now: it goes away as soon as you clear the box or edit that text out, and after a resume or
 reload the marks are checked against the box again. Usage is counted only once per row per menu, even if you clear,
 reinsert or restore it. Saved menus from older versions use their saved check marks to seed this count.
@@ -197,7 +202,7 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
   guard, the mod stays silent while that incomplete context remains in recent history, including after resume.
   The entire retained latest request anchors both the fork and fallback; constraint detection is heuristic, not a
   general natural-language permission system. Sessions are kept for 30 days, at most 100 of them. Usage statistics,
-  the row limit, language, manual mode, usage limit, style, starters and the last 10 dismissed rows have no time limit. `/fu forget` deletes
+  the row limit, language, manual mode, usage limit, style, opening line, starters and the last 10 dismissed rows have no time limit. `/fu forget` deletes
   the per-session data and the dismissed rows, and invalidates pending menu work in the current session; it does not
   stop another already-running session from recording new data.
 - Each answer of 60 characters or more costs one extra model call (a cached fork of your session), or two when the fork
