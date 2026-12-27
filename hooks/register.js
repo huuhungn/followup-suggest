@@ -519,9 +519,22 @@ const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ
 const HELPERS = "được phép|cần thiết phải|cần phải|bao giờ|muốn|được|cần|nên|hề"
 const HELP = "(?:(?:" + HELPERS + "|" + plain(HELPERS) + "|ever|want(?:\\s+you)?\\s+to)[^\\S\\n]+){0,3}"
 // On one line: "Còn cần làm gì không" ends a prompt and forbids nothing in the next. "do not" cannot end one: it reads on
-// over a hard wrap. Group 1 is the cue, 2 the action, 3 the ones joined to it by "or".
+// over a hard wrap. Group 1 or 2 is the cue, 3 the action, 4 the ones joined to it by "or".
 const CUE = "(?:(không|khong|đừng(?:[^\\S\\n]+có)?|" + DUNG + "(?:[^\\S\\n]+co)?|cấm|tránh(?!\\s+ảnh\\s+hưởng)|without)[^\\S\\n]+|(do\\s+not|don['’]?t|never)[^\\S\\n]*(?:[^\\S\\n]|\\n)[^\\S\\n]*)"
 const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])" + CUE + HELP + "(\\p{L}+)((?:(?:[^\\S\\n]*,)?[^\\S\\n]+(?:hay|hoặc|hoac|or)[^\\S\\n]+\\p{L}+)*)", "giu")
+// "không tạo, đóng hay merge PR" forbids all three, but "đừng lo, sửa hay xóa đều được" and "không chạy, sửa hay cài lại đi"
+// ask for what follows the comma. So a list is made only of these words, which always change something, and "không" takes no
+// comma before the "or". Without accents "doi" is left out: it is also "đợi".
+const CHANGE = "(?:(?:commit|push|deploy|publish|edit|add|install|restart)(?:t?ing)?|(?:merg|delet|remov|chang|creat|releas)(?:e|ing)|modify|tạo|tao|thêm|them|sửa|sua|xóa|xoa|đổi|đóng|dong|ghi|gửi|gui|đẩy|cài|cai)(?!\\p{L})"
+const GAP = "(?:[^\\S\\n]|\\n(?!\\s*\\n))" // a hard wrap, never a blank line
+// "đừng push, sửa hay thêm test trước đã", "... cũng được", "... or add tests first": what follows the comma is the request.
+const ASKED = "(?![^.,;:!?\\n]*(?<!\\p{L})(?:được|duoc|trước đã|truoc da|thoải mái|thoai mai|freely|first(?=\\s*(?:[.,;:!?)]|$)))(?!\\p{L}))"
+const LIST = new RegExp(CHANGE + "(?:" + GAP + "*," + GAP + "*" + CHANGE + "){1,6}(,?)" + GAP + "+(?:hay|hoặc|hoac|or)" + GAP + "+" + CHANGE + ASKED, "iuy")
+function listAt(text, at, cue) {
+  LIST.lastIndex = at
+  const m = LIST.exec(text)
+  return m && !(m[1] && /^kh/.test(cue)) ? m[0] : ""
+}
 // First syllables that are no action by themselves: the ban is the pair. "không yêu cầu ..." must not ban every row that
 // starts with "Yêu", nor "không cần chuẩn bị" one that starts with "Chuẩn hóa".
 const HALF_WORDS = new Set("truy cập xác phản phát thực hợp thiết yêu chuẩn trở tồn khả đồng thống bắt quan bao trọng mặc hoàn liên tương".split(" "))
@@ -554,10 +567,13 @@ export function forbiddenVerbs(text, isPlain = false) {
   for (const m of t.matchAll(PROHIBITION)) {
     const cue = (m[1] || m[2]).toLowerCase()
     if ((isPlain && !/^(?:khong|dung)/.test(cue)) || reportsFailure(t, m)) continue
-    const after = t.slice(m.index + m[0].length - m[4].length)
+    const from = m.index + m[0].length - m[4].length - m[3].length
+    const list = listAt(t, from, cue)
+    const after = t.slice(from + (list || m[3]).length)
     if (/\s(?:muốn|muon|want)\s/i.test(m[0]) && BY_HAND.test(after)) continue
     // "đừng commit hay push" forbids both; "sao không đóng, hay merge luôn" asks for the second.
-    const joined = /^kh/.test(cue) && m[4].includes(",") ? [] : (m[4].match(/\p{L}+/gu) || []).filter((_, n) => n % 2)
+    const joined = list ? list.toLowerCase().match(/\p{L}+/gu).slice(1).filter((word) => !/^(?:hay|hoặc|hoac|or)$/.test(word))
+      : /^kh/.test(cue) && m[4].includes(",") ? [] : (m[4].match(/\p{L}+/gu) || []).filter((_, n) => n % 2)
     for (const [i, word] of [m[3], ...joined].entries()) {
       const verb = word.toLowerCase()
       if (verb.length < 2 || NOT_VERBS.has(verb) || (isPlain && PLAIN_NOT_VERBS.has(plain(verb)))) continue
