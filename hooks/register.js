@@ -1591,7 +1591,7 @@ function track(work) {
 // One menu for `answer`: ask the model, filter its lines, then show and store the result. Used after a finished turn
 // and by /fu now. Null when there is nothing to show or say; { text } for a notice or the debug line.
 // `isAsk` (/fu ask) asks for questions about the answer instead of next steps. `open` holds the rows that a
-// notification turn left on screen (none after a typed prompt); null for /fu now and /fu ask, which are there to get
+// notification turn left on screen; null after a typed prompt, and for /fu now and /fu ask, which are there to get
 // different ones.
 async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
   noMenu = null
@@ -1611,7 +1611,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
   // The session's skills and slash commands: describe the relevant ones to the model, check every /name afterwards.
   const known = commands ? knownCommandNames(commands) : null
   const skills = commands && !isAsk ? pickSkills(commands, latest + "\n" + answer.slice(-1500)) : ""
-  const kept = held.length ? "\nAlready on the menu, never output these again, reworded or not: " + held.map((it) => JSON.stringify(it.text)).join("; ") : ""
+  const kept = held.length ? "\nAlready on the menu, never output these again, reworded or not: " + held.map((it) => JSON.stringify(it.text)).join("; ") + ". They take up room: output at most " + (MAX_ITEMS - held.length) + " lines." : ""
   const steps = (open || []).filter((it) => it.tag !== "ASK")
   const rules = (isAsk ? ASK_RULES : RULES + tuningHint(tuning) + roundsHint(rounds, steps.length > 0)) + anchor + skillsHint(skills) + steeringHint(style, avoid) + kept + openHint(steps)
   if (debug === "1") { try { $.ui.log("followup-suggest: command.list=" + (commands ? commands.length : "unreadable") + " described=" + (skills ? skills.split(String.fromCharCode(10)).length : 0)) } catch (err) { /* debug aid only */ } }
@@ -1700,7 +1700,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     }
     // A notification turn kept the previous menu on screen: what the new one does not repeat goes into the history.
     // A repeated row was shown, and perhaps taken, before: it is not counted again.
-    const wasTaken = new Map(last.flatMap((it, i) => (it.held || it.tag === "START" ? [] : [[normText(it.text), counted.has(i)]])))
+    const wasTaken = new Map(last.flatMap((it, i) => (it.tag === "START" ? [] : [[normText(it.text), counted.has(i)]])))
     const fresh = rows.filter((it) => !wasTaken.has(normText(it.text)))
     archiveCurrent("", (old) => rows.some((it) => normText(it.text) === normText(old.text)))
     last = [...held, ...rows]
@@ -2060,6 +2060,10 @@ export function register(on, options) {
   on("classic.SessionStart", async ($, e, next) => {
     if (e.source === "resume") endedSid = "" // it may be the same conversation again
     branchedFrom = e.source === "fork" ? endedSid : "" // no ended id in a process that was started as a fork
+    if (branchedFrom) { // a render may have come first and loaded the copy as an empty conversation
+      firstLoad = null
+      loaded = false
+    }
     if (["clear", "resume", "fork"].includes(e.source)) await redraw($)
     return next(e)
   })
@@ -2220,6 +2224,7 @@ export function register(on, options) {
     const mine = epoch // before any await: whatever the user does from here on makes this menu stale
     await ensureLoaded($)
     if (epoch !== mine || !enabled) return next(e)
+    const wasUp = last.length > 0
     await showHeld($)
     if (epoch !== mine) return next(e)
 
@@ -2265,7 +2270,7 @@ export function register(on, options) {
       return debug === "1" ? { text: "[debug] skipped=queued (a prompt typed during the turn is waiting)" } : next(e)
     }
 
-    const open = last.filter((it) => !it.held && it.tag !== "START")
+    const open = wasUp ? last.filter((it) => !it.held && it.tag !== "START") : null
     const r = await track(makeMenu($, answer, mine, debug, false, open))
     if (debug === "1") await Promise.all([statsWrites, stateWrites]) // a claude -p run can end with this turn
     return r || next(e)

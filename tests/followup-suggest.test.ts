@@ -1835,6 +1835,41 @@ test('a hidden band with only a kept row stays hidden when a notification turn i
   expect(await band($)).not.toContain('Chuẩn bị mô tả PR')
 })
 
+test('a kept row that was edited in the box and sent is done, also when a notification turn came in between', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: Cập nhật phần hướng dẫn cài đặt trong README cho bản Windows', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: 'then 1' })
+  await $.prompt.submit({ text: 'việc khác' })
+  await $.turn.start({ turnId: 't-2' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(seen.forkPrompt).toContain('output at most 4 lines')
+  await $.command.run({ command: 'fu', args: '1' })
+  seen.draft = seen.draft.replace('bản Windows', 'cả macOS')
+  await notified($)
+  expect(await band($)).toContain('✓ [bước tiếp]')
+  await $.prompt.submit({ text: seen.draft })
+  await allSaved($)
+  expect((seen.store['band:test-session'] as any).held).toEqual([])
+})
+
+test('a collapsed band says so when a kept row comes back, once', async ($, on) => {
+  const seen = fresh()
+  const toasts: string[] = (seen.toasts = [])
+  stubs(on, [THREE, 'NONE'], null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: 'then 3' })
+  await $.prompt.submit({ text: 'việc khác' })
+  await $.turn.start({ turnId: 't-2' })
+  await bandAt($, { isCollapsed: true })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(toasts).toEqual(['1 gợi ý mới (khung gợi ý đang thu gọn)'])
+  await notified($)
+  expect(toasts.length).toBe(1)
+})
+
 test('after two whole menus the model is not told to answer DONE while rows are still open', async ($, on) => {
   const seen = fresh()
   stubs(on, THREE, null, seen)
@@ -3542,6 +3577,7 @@ test('/branch copies the band, history and prompts, and the original keeps its o
   await allSaved($)
   await $.session.end({ reason: 'resume', sessionId: 'test-session', resume: { id: 'test-session' } })
   seen.sid = 'copy'
+  await band($) // a render can come before the event
   await $.classic.SessionStart({ source: 'fork' })
   expect(await band($)).toContain('Chạy lại toàn bộ test')
   await allSaved($)
