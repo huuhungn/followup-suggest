@@ -677,9 +677,9 @@ test('9 turns the whole menu into one /goal with a turn limit, which the next me
   expect((await buttonsOf($))['fu-goal'].hotkey).toBe('9')
   await $.command.run({ command: 'fu', args: 'goal' })
   expect(seen.draft!.startsWith(GOAL)).toBe(true)
-  expect(seen.draft).toContain('dừng sau 20 lượt')
+  expect(seen.draft).toContain('dừng sau 8 lượt')
   expect((await buttonsOf($))['fu-goal']).toBeUndefined()
-  await $.prompt.submit({ text: seen.draft!, command: 'goal' } as any)
+  await $.prompt.submit({ text: seen.draft!, command: { name: 'goal', args: seen.draft!.slice(6) } } as any)
   await $.turn.start({ turnId: 'g' })
   const recent = (seen.store['band:test-session'] as any).recentUser
   expect(recent[recent.length - 1].startsWith(STRINGS.vi.goalLead)).toBe(true)
@@ -697,6 +697,23 @@ test('/goal is refused when the box holds a draft, and is not offered for one ro
   seen.draft = ''
   await $.command.run({ command: 'fu', args: '1' })
   expect((await buttonsOf($))['fu-goal']).toBeUndefined()
+})
+
+test('the /goal text forbids nothing: its own words must not make the filter drop rows', () => {
+  for (const lang of ['vi', 'en'] as const) expect(forbiddenVerbs(STRINGS[lang].goalLead)).toEqual([])
+})
+
+test('a goal edited before sending is still the latest request; /goal clear is not one', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.prompt.submit({ text: '/goal Chỉ sửa trang hướng dẫn cài đặt', command: { name: 'goal', args: 'Chỉ sửa trang hướng dẫn cài đặt' } } as any)
+  await $.prompt.submit({ text: '/goal clear', command: { name: 'goal', args: 'clear' } } as any)
+  await $.turn.start({ turnId: 'g' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const recent = (seen.store['band:test-session'] as any).recentUser
+  expect(recent).toEqual(['Chỉ sửa trang hướng dẫn cài đặt'])
 })
 
 test('one row gets no /goal, and /fu goal says why', async ($, on) => {

@@ -5,8 +5,9 @@ All notable changes to this project. Versions before 2.0 were private builds.
 ## 2.6.0 (2026-12-27)
 
 - New line under Insert all, key `9` or `/fu goal`: the whole menu goes in as one built-in `/goal`, so Claude Code goes on
-  by itself until every step is finished, not needed or waiting for you, or until 20 turns have passed. Nothing is sent
-  before you press Enter. A sent goal counts as the latest request when the next menu is written.
+  by itself until every step is finished, not needed or waiting for you. The goal also states a limit of 8 turns, or two in
+  a row that brought nothing new. Nothing is sent before you press Enter. A sent goal counts as the latest request when the
+  next menu is written.
 - With little room the new line is the first one dropped.
 
 ## 2.5.0 (2026-12-27)
