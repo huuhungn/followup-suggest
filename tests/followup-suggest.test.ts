@@ -4293,3 +4293,100 @@ test('the own line alone is not offered while an agent works or a typed prompt w
   await short()
   expect(await band($)).not.toContain('Chèn câu dẫn')
 })
+
+test('a ban is found behind helper words, in a list, over a hard wrap and without accents', () => {
+  const banned = (prompt: string, text: string) => !dropForbidden([{ tag: 'NEXT', text }], forbiddenVerbs(prompt), forbiddenVerbs(prompt, true)).length
+  for (const [prompt, row] of [
+    ['không bao giờ push lên main', 'Push nhánh'], ['đừng bao giờ deploy', 'Deploy bản này'], ['đừng có commit vội', 'Commit thay đổi'],
+    ['không được phép xóa file gốc', 'Xóa file gốc'], ['tôi không muốn deploy hôm nay', 'Deploy lên staging'], ['không cần phải chạy test', 'Chạy test'],
+    ['không cần thiết phải chạy test', 'Chạy test'], ["don't ever push to main", 'Push to main'], ["I don't want you to push", 'Push to main'],
+    ['đừng commit hay push', 'Push nhánh'], ["don't commit, or push", 'Push the branch'], ['Please do not\npush to main', 'Push to main'],
+    ['finish it without running the tests', 'Run the tests'], ['without changing the API', 'Change the API'],
+    ['khong chay test', 'Chạy test'], ['dung xoa file cu', 'Xóa file cũ'], ['khong duoc xoa file', 'Xóa file cũ'], ['dung bao gio day len main', 'Đẩy nhánh lên main'],
+    ['đừng kiểm tra lại nữa', 'Kiểm tra log'], ['không phát hành', 'Phát hành bản vá'], ['khong kiem tra lai nua', 'Kiểm tra log'],
+  ]) expect([prompt, banned(prompt, row)]).toEqual([prompt, true])
+  for (const [prompt, row] of [
+    ['tôi không kiểm tra được log trên máy này', 'Kiểm tra log'], ['không cài đặt được trên máy này', 'Cài đặt lại gói'], ['không kiểm soát được chi phí', 'Kiểm tra log'],
+    ['chạy không lỗi nhưng kết quả sai', 'Sửa lỗi kết quả'], ['bước này không cần thiết', 'Thiết kế lại'], ['không cần chuẩn bị gì', 'Chuẩn hóa tên file'],
+    ['cách này không thực sự ổn', 'Thực hiện cách 2'], ['server không phản hồi', 'Phản biện kế hoạch'], ['it was merged without tests', 'Run tests'],
+    ['khong ra ket qua', 'Rà soát kết quả'], ['khong gui duoc mail', 'Gửi lại mail'], ['Dung rồi đọc lại', 'Rọi lại log'],
+    ['sao không đóng, hay merge luôn', 'Merge nhánh'], ['không chạy, sửa giúp tôi', 'Sửa hàm parse'],
+  ]) expect([prompt, banned(prompt, row)]).toEqual([prompt, false])
+})
+
+test('a sent row is taken out wherever it stands in the line; a sent INPUT row is the decision of the user and still binds', async ($, on) => {
+  const seen = fresh()
+  const later = 'NEXT: Commit phần sửa hàm parse\nHANDOFF: Deploy bản mới'
+  stubs(on, ['VERIFY: Xem diff của hàm parse, không commit\nINPUT: Không deploy, giữ bản hiện tại', later], null, seen)
+  await start($)
+  await answered($)
+  await send($, 'OK. Xem diff của hàm parse, không commit nhé')
+  await answered($)
+  expect(await band($)).toContain('Commit phần sửa')
+  expect(await band($)).toContain('Deploy bản mới')
+  await send($, 'Không deploy, giữ bản hiện tại')
+  await answered($)
+  expect(await band($)).toContain('Commit phần sửa')
+  expect(await band($)).not.toContain('Deploy bản mới')
+})
+
+test('/fu now keeps the menu when the filters drop every new row, and /fu ask with no question keeps the finished line', async ($, on) => {
+  const seen = fresh()
+  stubs(on, [THREE, 'NEXT: Commit phần sửa hàm parse', 'DONE', 'NONE'], null, seen)
+  await start($)
+  await send($, 'Sửa giúp tôi, đừng commit')
+  await answered($)
+  expect((await fu($, 'now')).text).toContain('bộ lọc đã bỏ hết')
+  expect(await band($)).toContain('Xem diff của file cấu hình')
+  await send($, 'Làm nốt giúp tôi')
+  await answered($)
+  expect(await band($)).toContain('không còn việc nào cần làm tiếp')
+  expect((await fu($, 'ask')).text).toContain('model chọn im lặng')
+  expect(await band($)).toContain('không còn việc nào cần làm tiếp')
+})
+
+test('the own line alone goes when a notification turn starts or a prompt is typed, and /fu now does not bring it back over a working agent', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NONE', null, seen)
+  seen.store['lead'] = LEAD
+  await start($)
+  await answered($)
+  expect(await band($)).toContain('Chèn câu dẫn')
+  await $.prompt.submit({ text: 'xong việc nền', isMeta: true, origin: { kind: 'task-notification' } })
+  await $.turn.start({ turnId: 'auto' })
+  expect(await band($)).not.toContain('Chèn câu dẫn')
+  await answered($)
+  expect(await band($)).toContain('Chèn câu dẫn')
+  await $.prompt.submit({ text: 'Việc kế tiếp', origin: { kind: 'composer' } })
+  expect(await band($)).not.toContain('Chèn câu dẫn')
+  await $.turn.start({ turnId: 't2' })
+  await answered($)
+  seen.agents = [{ id: 'a', status: 'running' }]
+  await fu($, 'now')
+  expect(await band($)).not.toContain('Chèn câu dẫn')
+})
+
+test('an opening line set or removed in another session also reaches answers for which no menu is written', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await fu($, 'manual')
+  seen.store['lead'] = LEAD
+  await answered($)
+  expect(await band($)).toContain('Chèn câu dẫn')
+  delete seen.store['lead']
+  await send($, 'Tiếp')
+  await answered($)
+  expect(await band($)).not.toContain('Chèn câu dẫn')
+})
+
+test('a prompt sent from an app through the Agent SDK counts as the words of the user', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: Commit phần sửa hàm parse\nVERIFY: Chạy test của hàm parse', null, seen)
+  await start($)
+  await $.prompt.submit({ text: 'Sửa hàm parse, đừng commit', origin: { kind: 'sdk' } })
+  await $.turn.start({ turnId: 't1' })
+  await answered($)
+  expect(await band($)).toContain('Chạy test của hàm parse')
+  expect(await band($)).not.toContain('Commit phần sửa')
+})

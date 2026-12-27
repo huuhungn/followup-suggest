@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.8.0.
+Version 2.8.1.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -91,9 +91,10 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   - a row longer than 160 characters (file paths not counted) or 500 characters in all, or containing `...`, `…` or
     `[...]` (except a route segment such as `app/[id]/page.tsx`), is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
-    "không push") is dropped. Limits inside a suggested row that you sent bind that row only
-    (not in a prompt over 4000 characters, of which only parts are kept), and "do not use …" is left
-    to the model, which reads the whole prompt;
+    "không push", also "don't ever push", "don't commit or push" and Vietnamese typed without accents) is dropped. A
+    report such as "cannot check the log" or "merged without tests" forbids nothing. Limits inside a suggested row that you
+    sent bind that row only (not in a prompt over 4000 characters, of which only parts are kept), unless it is an input
+    row, which is your own decision. "Do not use …" is left to the model, which reads the whole prompt;
   - a verify row naming a file path that does not exist is dropped (up to six words after a space are tried as part
     of the path);
   - a verify row is dropped when the turn that just finished already checked every file it names after its last edit.
