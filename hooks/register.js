@@ -539,8 +539,10 @@ function reportsFailure(text, m) {
 }
 
 // "I don't want to run this by hand": the action stays welcome, done by something else.
-const BY_HAND = /^(?![^.,;:!?\n]*(?<!\p{L})(?:until|before|cho đến|trước khi))[^.,;:!?\n]*(?<!\p{L})(?:tay|thủ công|by hand|manually)(?!\p{L})/iu
-// "Do not merge without running the tests" asks for the tests.
+const BY_HAND = /^(?![^.,;:!?\n]*(?<!\p{L})(?:until|before|cho đến|trước khi|cho den|truoc khi))[^.,;:!?\n]*(?<!\p{L})(?:tay|thủ công|thu cong|by hand|manually)(?!\p{L})/iu
+// "Do not commit and push without running the tests" asks for the tests. "It does not pass, fix it without push" still
+// rules the push out: before a bare action only a negation in the same clause counts.
+const NEGATED_BEFORE = /(?<!\p{L})(?:not|never|cannot|(?:do|does|did|ca|wo|should)n?['’]?t)(?!\p{L})[^.!?\n]*$/iu
 const NEGATED = /(?<!\p{L})(?:not|never|cannot|(?:do|does|did|ca|wo|should)n?['’]?t)(?!\p{L})(?:(?!(?<!\p{L})(?:and|but|then)(?!\p{L}))[^.,;!?\n])*$/iu
 
 // The actions `text` rules out, as the word (or the pair of syllables) a row would start with. With `isPlain`, only those
@@ -553,14 +555,14 @@ export function forbiddenVerbs(text, isPlain = false) {
     const cue = (m[1] || m[2]).toLowerCase()
     if ((isPlain && !/^(?:khong|dung)/.test(cue)) || reportsFailure(t, m)) continue
     const after = t.slice(m.index + m[0].length - m[4].length)
-    if (/\s(?:muốn|want)\s/i.test(m[0]) && BY_HAND.test(after)) continue
+    if (/\s(?:muốn|muon|want)\s/i.test(m[0]) && BY_HAND.test(after)) continue
     // "đừng commit hay push" forbids both; "sao không đóng, hay merge luôn" asks for the second.
     const joined = /^kh/.test(cue) && m[4].includes(",") ? [] : (m[4].match(/\p{L}+/gu) || []).filter((_, n) => n % 2)
     for (const [i, word] of [m[3], ...joined].entries()) {
       const verb = word.toLowerCase()
       if (verb.length < 2 || NOT_VERBS.has(verb) || (isPlain && PLAIN_NOT_VERBS.has(plain(verb)))) continue
       if (cue === "without") { // "merged without tests" names a thing, "without running it" an action
-        if (NEGATED.test(t.slice(0, m.index))) continue
+        if ((/ing$/.test(verb) ? NEGATED_BEFORE : NEGATED).test(t.slice(0, m.index))) continue
         if (/^(?:commit|push|deploy|merge|release)$/.test(verb)) out.add(verb)
         else if (/ing$/.test(verb)) for (const base of [verb.slice(0, -3), verb.slice(0, -3) + "e", verb.slice(0, -4)]) out.add(base)
         continue
@@ -1088,7 +1090,7 @@ function persist($) {
       const readIndex = async () => (await $.store.get("bands")) || []
       const index = await readIndex()
       // Pruning reads every stored session, so it runs once per process, and again only when this session left the index
-      // (another session's /fu forget) or its newer half (the oldest go first past the limit, and this one is in use).
+      // (another session's /fu forget all) or its newer half (the oldest go first past the limit, and this one is in use).
       const at = index.indexOf(key)
       if (pruned && at >= 0 && at >= index.length - MAX_STORED_SESSIONS / 2) return
       const gone = new Set([key])
@@ -1917,6 +1919,7 @@ export function register(on, options) {
     const word = String(e.args ?? "").trim().toLowerCase()
     if (/^(?:forget|quên)(?: (?:all|hết|tất cả))?$/.test(word)) {
       const isAll = word.includes(" ")
+      const own = sid // a /clear or /resume while the delete waits must not send it to the next conversation
       // Start loading settings, but invalidate its band restore and all older model work. A load already under way is
       // invalidated the same way and not waited for: deleting must not hang on it.
       const loading = firstLoad ? null : ensureLoaded($)
@@ -1930,13 +1933,14 @@ export function register(on, options) {
       let count = 0
       const pending = stateWrites.then(async () => {
         try {
-          if (!sid) sid = String(await $.session.id())
+          const id = own || String(await $.session.id())
+          if (!own && !sid) sid = id
           if (!isAll) {
-            await $.store.delete("band:" + sid)
-            await updateShared($, "bands", (now) => (now || []).filter((k) => k !== "band:" + sid))
+            await $.store.delete("band:" + id)
+            await updateShared($, "bands", (now) => (now || []).filter((k) => k !== "band:" + id))
             return
           }
-          const keys = new Set([...((await $.store.get("bands")) || []), "band:" + sid])
+          const keys = new Set([...((await $.store.get("bands")) || []), "band:" + id])
           // A record can outlive its place in the index. Claude Code 2.1.326 cannot list the keys: the index has to do.
           try { for (const k of await $.store.keys()) if (k.startsWith("band:")) keys.add(k) } catch (err) { /* as above */ }
           for (const k of keys) {

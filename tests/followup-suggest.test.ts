@@ -2184,6 +2184,28 @@ test('/fu forget deletes what is stored of this session and leaves the others an
   expect(await band($)).not.toContain('[verify]')
 })
 
+test('/fu forget deletes the session it was typed in, also when another conversation takes over before the delete runs', async ($, on) => {
+  const seen = fresh(), writing = gate(), proceed = gate()
+  stubs(on, THREE, null, seen)
+  on('session.end', (_api: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
+  await start($)
+  await answered($)
+  await allSaved($)
+  expect(seen.store['band:test-session']).toBeDefined()
+  seen.storeSetGate = async (key) => { if (key === 'band:test-session') { seen.storeSetGate = undefined; writing.release(); await proceed.promise } }
+  await send($, 'Việc kế tiếp')
+  await writing.promise
+  const forgetting = fu($, 'forget')
+  const ending = $.session.end({ reason: 'resume', sessionId: 'test-session', resume: { id: 'next' } })
+  seen.sid = 'next'
+  seen.store['band:next'] = { at: Date.now(), enabled: true, recentUser: ['Việc khác'], last: [{ tag: 'VERIFY', text: 'x' }], used: [], history: [] }
+  proceed.release()
+  await Promise.all([forgetting, ending])
+  await allSaved($)
+  expect(seen.store['band:test-session']).toBeUndefined()
+  expect(seen.store['band:next']).toBeDefined()
+})
+
 test('fix 4: when session.surfaces is unavailable (older Claude Code) no model is called', async ($, on) => {
   const seen = fresh()
   seen.attended = 'throw'
@@ -4335,7 +4357,8 @@ test('a ban is found behind helper words, in a list, over a hard wrap and withou
     ['sao không đóng, hay merge luôn', 'Merge nhánh'], ['không chạy, sửa giúp tôi', 'Sửa hàm parse'],
     ["Don't merge without running the tests", 'Run the tests'], ['never push without testing first', 'Test the parser'], ['không build hay chạy được', 'Chạy lại'],
     ['tôi không muốn chạy tay mỗi ngày', 'Chạy tự động bằng cron'], ["I don't want to write this by hand", 'Write a script for it'],
-    ['đừng bỏ sót file nào', 'Bỏ cột thừa'], ['khong phan hoi', 'Phân tích log'], ['dung thu vien co san', 'Thử lại bản build'], ['lam dung thiet ke', 'Thiết kế lại form'],
+    ['đừng bỏ sót file nào', 'Bỏ cột thừa'], ['khong phan hoi', 'Phân tích log'], ['toi khong muon chay tay moi ngay', 'Chạy tự động bằng cron'],
+    ['do not commit, push or deploy without running the tests', 'Run the tests'], ['never merge and deploy without checking the logs', 'Check the logs'], ['dung thu vien co san', 'Thử lại bản build'], ['lam dung thiet ke', 'Thiết kế lại form'],
   ]) expect([prompt, banned(prompt, row)]).toEqual([prompt, false])
 })
 
