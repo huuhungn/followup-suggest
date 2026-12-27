@@ -2,6 +2,20 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.6.1 (2026-12-27)
+
+- Fixed: a turn started by a notification wrote the menu that was still on screen again, in slightly other words. In the
+  author's own record 81 of 1,070 menus only repeated the untouched menu before them, up to five times in 45 minutes. Each
+  copy took one of the ten places in the history and counted as rows shown but not used, which feeds the self-tuning.
+  The model now sees the open rows, repeats those word for word and adds only what is new; a repeated row is counted and
+  archived once.
+- Fixed: when such a turn had nothing to suggest, the untouched menu was thrown away. It stays now, until the
+  session's model says that the work is finished. An open row is no longer dropped either because it names a file that
+  only the earlier turn had touched.
+- Fixed: a row dismissed with `/fu no` while the menu call was running could come straight back.
+- Fixed: after `/branch` the band, history and recent prompts were empty, although the conversation goes on in the copy.
+- Fixed: such a turn unfolded a band you had hidden, and showed the toast again, when it brought no new row.
+
 ## 2.6.0 (2026-12-27)
 
 - New line under Insert all, key `9` or `/fu goal`: the whole menu goes in as one built-in `/goal`, so Claude Code goes on

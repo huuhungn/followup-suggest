@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.5.0.
+Version 2.6.1.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -43,12 +43,16 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   its own rows follow. At most four are kept.
 - Your own opening prompts (`/fu starters`) show up in a conversation that has no answer yet: a new session, or after
   `/clear`. There are none until you add one.
-- `/clear` and `/resume` start from the band, history and recent prompts of the conversation they open.
+- `/clear` and `/resume` start from the band, history and recent prompts of the conversation they open. `/branch` copies
+  those of the conversation it was made from.
 - No model call is made after a turn that was interrupted, refused or ended by an API error, or while a background
   subagent the main conversation started is still working: its report starts a new turn, and that turn gets the menu.
 - No model call is made either when you typed a prompt while the turn was running and it waits to start the next turn:
   that turn would clear the menu at once, and Claude Code holds the waiting prompt until the mod's model call returns
   (about two seconds). The next turn gets its menu. A prompt the running turn takes in between tool calls does not count.
+- A turn that a notification starts (a background command that ended, a scheduled prompt) keeps the menu on screen. The
+  model is told which rows are still there: it repeats the open ones as they are, drops what is done and adds what is
+  new, or leaves the menu alone. A repeated row is counted once, and a band you hid stays hidden unless there is a new row.
 - While a survey holds the band (it answers bare digits), the band steps aside and comes back once the survey is gone.
 - Sending the next typed prompt, `/fu off` and `/fu forget` cut a menu call that is still running, so your prompt does not wait
   for it, and discard its menu.
