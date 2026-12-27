@@ -4120,7 +4120,7 @@ test('habitualLead: once per session, latest sessions only, no short, tagged or 
   expect(habitualLead(at(2, LEAD))).toBe('')
   expect(habitualLead([[LEAD, LEAD, LEAD], [LEAD]])).toBe('')
   expect(habitualLead([...at(5, LEAD), ...at(30, 'Tiếp tục')])).toBe('') // the habit is older than the last 30 sessions
-  for (const line of ['Tiếp tục đi', '[T3 Code: the agent in another thread sent this]', '<task-notification> a job ended', DO_ALL.trim(), STRINGS.en.goalLead, 'x'.repeat(501)]) expect(habitualLead(at(9, line))).toBe('')
+  for (const line of ['Tiếp tục đi', '[T3 Code: the agent in another thread sent this]', '1. Đọc AGENTS.md rồi tóm tắt việc đang dở', '<task-notification> a job ended', DO_ALL.trim(), STRINGS.en.goalLead, 'x'.repeat(501)]) expect(habitualLead(at(9, line))).toBe('')
   expect(habitualLead([undefined, null, 'x', [1, null]] as any)).toBe('')
 })
 
@@ -4182,4 +4182,114 @@ test('a /goal typed while a turn runs waits like any prompt: no menu is paid for
   await $.prompt.submit({ text: '/goal Mọi test đều đạt', command: 'goal', turnId: 't1', wait: false, origin: { kind: 'composer' } })
   await answered($)
   expect(seen.forkCalls).toBe(1)
+})
+
+test('an answer without a menu offers the own line by itself, on 0 or /fu all, until the next turn', async ($, on) => {
+  const seen = fresh()
+  stubs(on, ['NONE', 'DONE', THREE], null, seen)
+  const hotkeys = async () => {
+    const found: Record<string, any> = {}
+    const walk = (n: any) => { if (n && typeof n === 'object') { if (n.type === 'Button') found[n.props.key] = n.props; (n.children ?? []).forEach(walk) } }
+    walk(await $.ui.render({ component: 'AbovePrompt', surface: 'terminal', props: { bodyColumns: 40 } }))
+    return found
+  }
+  await start($)
+  await answered($)
+  expect((await hotkeys())['fu-lead']).toBeUndefined() // nothing is offered without a line of one's own
+  await fu($, 'lead ' + LEAD)
+  const line = (await hotkeys())['fu-lead']
+  expect(line.hotkey).toBe('0')
+  expect(line.label).toContain('Chèn câu dẫn: Dùng stack')
+  expect(displayWidth(line.label)).toBeLessThanOrEqual(33)
+  await fu($, 'all')
+  await fu($, 'all')
+  expect(seen.draft).toBe(LEAD) // once is enough
+  expect((await fu($, '1')).text).toContain('chưa có gợi ý nào')
+  await send($, seen.draft)
+  seen.draft = ''
+  expect((await hotkeys())['fu-lead']).toBeUndefined()
+  await answered($)
+  expect(await band($)).toContain('không còn việc nào cần làm tiếp')
+  expect((await hotkeys())['fu-lead']).toBeDefined()
+  await send($, 'Tiếp')
+  await answered($)
+  const menu = await hotkeys()
+  expect(menu['fu-lead']).toBeUndefined()
+  expect(menu['fu-all'].hotkey).toBe('0')
+})
+
+test('the own line alone: drawn for a short answer and in manual mode, not after an interrupted turn nor when switched off', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  seen.store['lead'] = LEAD
+  await start($)
+  await band($)
+  const draws = seen.draws ?? 0
+  await $.turn.complete({ answer: 'Xong.', durationMs: 1000 })
+  expect(seen.draws ?? 0).toBeGreaterThan(draws)
+  expect(await band($)).toContain('Chèn câu dẫn')
+  await send($, 'Tiếp')
+  await $.turn.complete({ answer: '', isAborted: true, durationMs: 1000 })
+  expect(await band($)).not.toContain('Chèn câu dẫn')
+  await fu($, 'manual')
+  await send($, 'Tiếp')
+  await answered($)
+  expect(await band($)).toContain('Chèn câu dẫn')
+  await fu($, 'off')
+  expect(await band($)).not.toContain('Chèn câu dẫn')
+})
+
+test('only real bans drop rows: not a question that ends in "không", a harmless phrase, or words typed after a sent row', async ($, on) => {
+  const seen = fresh()
+  const five = 'NEXT: Chạy lint của hàm parse\nNEXT: Phát hành bản vá\nNEXT: Sao lưu file cấu hình\nVERIFY: Tìm chỗ gọi hàm parse\nHANDOFF: Commit phần sửa hàm parse'
+  stubs(on, ['VERIFY: Xem diff của hàm parse, không commit', five], null, seen)
+  await start($)
+  await answered($)
+  await fu($, '1')
+  await send($, seen.draft + ', rồi báo ngắn gọn')
+  await send($, 'Có cần làm gì nữa không')
+  await send($, 'Chạy hàm parse rồi sửa. Không phát hiện lỗi thì không sao, không tìm thấy file thì báo.')
+  await answered($)
+  const b = await band($)
+  for (const row of five.split('\n')) expect(b).toContain(row.split(': ')[1])
+  await send($, 'Không phát hành, đừng tìm nữa, và KHÔNG chạy lint')
+  await answered($)
+  const after = await band($)
+  for (const gone of ['Phát hành', 'Tìm chỗ', 'Chạy lint']) expect(after).not.toContain(gone)
+  expect(after).toContain('Sao lưu')
+  await send($, 'Sửa tiếp, không sao lưu gì cả')
+  await answered($)
+  expect(await band($)).not.toContain('Sao lưu')
+})
+
+test('of two rows that start alike the longer one is taken out; a cue does not reach over a line break behind its helper word', async ($, on) => {
+  const seen = fresh()
+  stubs(on, ['VERIFY: Xem diff của hàm parse\nVERIFY: Xem diff của hàm parse, không commit', 'NEXT: Commit phần sửa hàm parse\nNEXT: Phát hành bản vá'], null, seen)
+  await start($)
+  await answered($)
+  await fu($, 'all')
+  await send($, seen.draft + '\nVẫn không được\nPhát hành thử xem')
+  await answered($)
+  expect(await band($)).toContain('Commit phần sửa')
+  expect(await band($)).toContain('Phát hành bản vá')
+})
+
+test('the own line alone is not offered while an agent works or a typed prompt waits, whatever left the band empty', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  seen.store['lead'] = LEAD
+  await start($)
+  const short = () => $.turn.complete({ answer: 'Đang chờ agent.', durationMs: 1000 })
+  seen.agents = [{ id: 'a', status: 'running' }]
+  await short()
+  expect(await band($)).not.toContain('Chèn câu dẫn')
+  seen.agents = []
+  await short()
+  expect(await band($)).toContain('Chèn câu dẫn')
+  const draws = seen.draws ?? 0
+  await $.turn.complete({ answer: '', isAborted: true, durationMs: 1000 })
+  expect(seen.draws ?? 0).toBeGreaterThan(draws)
+  await $.prompt.submit({ text: 'Việc kế tiếp', turnId: 't1', wait: false, origin: { kind: 'composer' } })
+  await short()
+  expect(await band($)).not.toContain('Chèn câu dẫn')
 })

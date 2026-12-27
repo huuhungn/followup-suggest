@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.7.0.
+Version 2.8.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -31,6 +31,8 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
 - `/fu lead <text>` replaces that one line with your own, for example the sentence you start such prompts with anyway. Then
   a menu of one row has Insert all as well. Nothing is put above the rows when your line is already in the box. When the
   same first line opened a prompt in at least 3 of your last 30 sessions, one toast points to `/fu lead mine`.
+  After an answer that gets no menu, key `0` (or `/fu all`) puts that line in by itself; not after an interrupted turn, nor
+  while a background agent or a waiting prompt is about to go on.
 - `9` (or `/fu goal`) puts the whole menu in as one built-in `/goal`: after you press Enter, Claude Code goes on by itself
   until every step is finished, not needed, or waiting for something only you can give. The goal also says to stop after
   8 turns, or after two turns that brought nothing new. Claude Code's own check decides when that is so; the mod counts
@@ -167,7 +169,7 @@ Clicking a row, the insert-all line or the folded line does the same as the matc
 the usage line while a menu is shown; without a menu it gets the same reply as `/fu`.
 
 While a band is shown, a bare digit pressed in an empty input box does the same: `1`-`5` adds that row, `0` adds all
-of them. Claude Code consumes that digit, so a prompt that starts with a digit loses its first character while a band is
+of them, or your own opening line when that is all the band offers. Claude Code consumes that digit, so a prompt that starts with a digit loses its first character while a band is
 on screen; `/fu off` avoids it.
 
 Vietnamese aliases: `tắt` (off), `bật` (on), `ẩn` (hide), `hiện` (show), `lịch sử` (log), `thống kê` (stats),
