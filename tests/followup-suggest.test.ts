@@ -4347,6 +4347,8 @@ test('a ban is found behind helper words, in a list, over a hard wrap and withou
     ['đừng commit cho đến khi tôi kiểm tra bằng tay', 'Commit thay đổi'], ["don't delete the manually added rows", 'Delete the old rows'], ['đừng bỏ test cũ', 'Bỏ các test cũ'],
     ['It does not pass, fix it without push', 'Push the branch'], ['Do not touch the tests and finish without deploy', 'Deploy it'],
     ['đừng kiểm nữa', 'Kiểm tra log'], ['đừng tiếp nữa', 'Tiếp tục sửa'], ['không xoá video', 'Xóa video cũ'], ['không cần chuẩn hoá tên', 'Chuẩn hóa tên file'],
+    ['không tạo, đóng hay merge PR', 'Merge PR #12'], ['không tạo, đóng hay merge PR', 'Đóng PR #12'], ['đừng commit, push hay deploy', 'Push nhánh'],
+    ['do not commit, push, or deploy', 'Deploy it'], ['fix it without commit, push or deploy', 'Push the branch'], ['khong sua, xoa hay merge', 'Xóa file cũ'],
     ['khong phat hanh', 'Phát hành bản vá'], ['fix it without commit', 'Commit the fix'], ['do it without push or deploy', 'Deploy it'],
   ]) expect([prompt, banned(prompt, row)]).toEqual([prompt, true])
   for (const [prompt, row] of [
@@ -4354,6 +4356,8 @@ test('a ban is found behind helper words, in a list, over a hard wrap and withou
     ['chạy không lỗi nhưng kết quả sai', 'Sửa lỗi kết quả'], ['bước này không cần thiết', 'Thiết kế lại'], ['không cần chuẩn bị gì', 'Chuẩn hóa tên file'],
     ['cách này không thực sự ổn', 'Thực hiện cách 2'], ['server không phản hồi', 'Phản biện kế hoạch'], ['it was merged without tests', 'Run tests'],
     ['khong ra ket qua', 'Rà soát kết quả'], ['khong gui duoc mail', 'Gửi lại mail'], ['Dung rồi đọc lại', 'Rọi lại log'],
+    ['đừng lo, sửa hay xóa đều được', 'Sửa hàm parse'], ['không chạy, sửa hay cài lại giúp tôi', 'Sửa hàm parse'], ["don't worry, commit or push it", 'Push the branch'],
+    ['không sửa, đóng, hay merge luôn', 'Merge nhánh'], ['không commit, sửa tiếp đi', 'Sửa hàm parse'], ["I don't want to edit, commit or push by hand", 'Commit the fix'],
     ['sao không đóng, hay merge luôn', 'Merge nhánh'], ['không chạy, sửa giúp tôi', 'Sửa hàm parse'],
     ["Don't merge without running the tests", 'Run the tests'], ['never push without testing first', 'Test the parser'], ['không build hay chạy được', 'Chạy lại'],
     ['tôi không muốn chạy tay mỗi ngày', 'Chạy tự động bằng cron'], ["I don't want to write this by hand", 'Write a script for it'],

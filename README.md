@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.9.0.
+Version 2.9.1.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press

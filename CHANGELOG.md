@@ -2,6 +2,12 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.9.1 (2026-12-27)
+
+- Fixed: in a ban written as a list ("do not commit, push or deploy" and its Vietnamese form) only the first action was
+  recognized, so a row for the others was still offered. A list counts when it opens with an action that always changes
+  something (commit, push, merge, deploy, edit, delete ...) and ends in "or": "don't worry, commit or push it" forbids nothing.
+
 ## 2.9.0 (2026-12-27)
 
 - `/fu forget` now deletes what is stored of the current session only; `/fu forget all` does it for every session, which is
