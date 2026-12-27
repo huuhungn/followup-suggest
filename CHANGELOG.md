@@ -2,6 +2,27 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.9.0 (2026-12-27)
+
+- `/fu forget` now deletes what is stored of the current session only; `/fu forget all` does it for every session, which is
+  what `/fu forget` did before. Typed to clear one conversation, it wiped all the others too.
+- Fixed: many ways to forbid an action were not recognized, so its row was still offered: a word between the "not" and the
+  action ("don't ever push", "I don't want you to push" and their Vietnamese forms), a second action joined by "or", a line
+  break after "do not", and Vietnamese typed without accents.
+- Fixed: phrases that forbid nothing dropped rows. Vietnamese verbs of two syllables were compared by the first one only, so
+  the words for "not required" or "does not respond" banned unrelated rows; they are now compared whole. "Could not check
+  the log" no longer bans every check, nor "merged without tests" the tests, and "do not merge without running the tests"
+  or "I don't want to do this by hand" keeps the row that does it. The two spellings of a word such as the one for
+  "delete" count as one.
+- Fixed: a limit inside a sent row became the user's own ban when anything was typed before the row. A sent input row, which
+  is the user's decision, binds again.
+- Fixed: `/fu now` threw the menu away when the filters dropped every new row, and `/fu ask` without a question to ask
+  took the "nothing left to do" line away.
+- Fixed: your own line on key `0` stayed up while a notification turn ran, and `/fu now` offered it while an agent was still
+  working. A line or language set in another session now also reaches answers that get no menu.
+- A prompt sent from an app that runs Claude Code through the Agent SDK counts as yours: it is remembered for the checks
+  above and replaces the menu, as one typed in the terminal does.
+
 ## 2.8.0 (2026-12-27)
 
 - With an opening line of your own (`/fu lead`), an answer that gets no menu offers that line by itself, on key `0` or with

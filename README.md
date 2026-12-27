@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.8.0.
+Version 2.9.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -91,9 +91,10 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   - a row longer than 160 characters (file paths not counted) or 500 characters in all, or containing `...`, `…` or
     `[...]` (except a route segment such as `app/[id]/page.tsx`), is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
-    "không push") is dropped. Limits inside a suggested row that you sent bind that row only
-    (not in a prompt over 4000 characters, of which only parts are kept), and "do not use …" is left
-    to the model, which reads the whole prompt;
+    "không push", also "don't ever push", "don't commit or push" and Vietnamese typed without accents) is dropped. A
+    report such as "cannot check the log" or "merged without tests" forbids nothing. Limits inside a suggested row that you
+    sent bind that row only (not in a prompt over 4000 characters, of which only parts are kept), unless it is an input
+    row, which is your own decision. "Do not use …" is left to the model, which reads the whole prompt;
   - a verify row naming a file path that does not exist is dropped (up to six words after a space are tried as part
     of the path);
   - a verify row is dropped when the turn that just finished already checked every file it names after its last edit.
@@ -163,7 +164,8 @@ placeholder or a question, are not counted).
 | `/fu rows 1-5\|auto` | Set the most rows a menu may have, or let the mod decide. Applies to all sessions |
 | `/fu stats`, `/fu tune` | Usage numbers and what the menus cost (the line ends with On. or Off.), and the automatic adjustments they caused |
 | `/fu reset` | Clear the usage statistics, which also clears the automatic adjustments. Row limit, language, manual mode, usage limit, style, opening line, starters and dismissed rows are kept |
-| `/fu forget` | Delete every stored menu, kept row, history, recent prompt and dismissed row, for all sessions. Statistics, settings and starters are kept |
+| `/fu forget` | Delete the stored menu, kept rows, history and recent prompts of this session |
+| `/fu forget all` | The same for every session, and the dismissed rows. Statistics, settings and starters are kept |
 
 Clicking a row, the insert-all line or the folded line does the same as the matching command. Any other argument shows
 the usage line while a menu is shown; without a menu it gets the same reply as `/fu`.
@@ -205,8 +207,8 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
   The entire retained latest request anchors both the fork and fallback; constraint detection is heuristic, not a
   general natural-language permission system. Sessions are kept for 30 days, at most 100 of them. Usage statistics,
   the row limit, language, manual mode, usage limit, style, opening line, starters and the last 10 dismissed rows have no time limit. `/fu forget` deletes
-  the per-session data and the dismissed rows, and invalidates pending menu work in the current session; it does not
-  stop another already-running session from recording new data.
+  the data of this session and `/fu forget all` that of every session and the dismissed rows. Both invalidate pending menu
+  work in the current session; `/fu forget all` does not stop another already-running session from recording new data.
 - Each answer of 60 characters or more costs one extra model call (a cached fork of your session), or two when the fork
   fails and Haiku is asked instead; in manual mode only `/fu now` makes that call. `/fu ask` is one more call each time you use it. The call is made before the filters,
   so a menu that ends up empty still costs it. The style text and the dismissed rows are sent with every call.

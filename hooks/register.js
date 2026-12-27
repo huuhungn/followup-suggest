@@ -123,6 +123,7 @@ export const STRINGS = {
     modelError: (msg) => "could not reach the model (" + msg + ")",
     modelSilent: (why) => "the model did not answer (" + why + ")",
     unknownReason: "unknown reason",
+    forgotHere: "deleted the stored menus, history and recent prompts of this session (statistics and settings kept). /fu forget all does so for every session.",
     forgot: (n) => "deleted the stored menus, history and recent prompts of " + plural(n, "session", "sessions") + " (statistics and settings kept).",
     needsNewer: "suggestions need a newer Claude Code (the model.fork mods API is missing); off for this session.",
     unread: "could not read the saved suggestions; nothing is saved over them until they can be read.",
@@ -237,6 +238,7 @@ export const STRINGS = {
     modelError: (msg) => "không gọi được model (" + msg + ")",
     modelSilent: (why) => "model không trả lời (" + why + ")",
     unknownReason: "không rõ lý do",
+    forgotHere: "đã xóa menu, lịch sử và prompt gần đây đã lưu của phiên này (giữ thống kê và cài đặt). /fu forget all để xóa của mọi phiên.",
     forgot: (n) => "đã xóa menu, lịch sử và prompt gần đây đã lưu của " + n + " phiên (giữ thống kê và cài đặt).",
     needsNewer: "gợi ý cần Claude Code mới hơn (thiếu API model.fork của mods); tắt trong phiên này.",
     unread: "chưa đọc được gợi ý đã lưu; sẽ không ghi đè cho tới khi đọc được.",
@@ -503,41 +505,92 @@ function wordSet(text) {
 // Found in real use: the user said "do NOT run it" and the model still offered "run the file" as row 1.
 // The rules now say so, and as a second layer the mod remembers the user's own recent prompts, extracts the actions they
 // forbade ("không chạy", "đừng xóa", "do not run", "never push") and drops any suggestion that starts with that action.
-const NOT_VERBS = new Set(["có", "cần", "phải", "thể", "nên", "làm", "được", "nhất", "hề", "nào", "ai", "gì", "quá", "chỉ", "cho", "bị", "thay", "the", "to", "be", "any", "need", "also", "just", "only"])
+const NOT_VERBS = new Set(["có", "cần", "phải", "thể", "nên", "làm", "được", "nhất", "hề", "nào", "ai", "gì", "quá", "chỉ", "cho", "bị", "thay", "lỗi", "the", "to", "be", "any", "need", "also", "just", "only"])
 const MAX_USER_TEXT = 4000
 let recentUser = []
 
 // Each cue starts a word. "dung" is "đừng" typed without accents, but also half of "nội dung", "dung lượng" and, without
 // accents, "sử dụng", "người dùng", "xây dựng" ...: those pairs are left out.
-const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|sử|su|áp|ap|xây|xay|(?<!(?:mọi|moi)\\s)(?:người|nguoi)|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|(?<!(?:thành|thanh)\\s)(?:công|cong)|thông|thong|lợi|loi)[^\\S\\n]+)dung(?!\\s+(?:lượng|luong|sai|tích|tich)(?!\\p{L}))"
-// On one line: "Còn cần làm gì không" ends a prompt and forbids nothing in the next.
-const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])(không|khong|đừng|" + DUNG + "|cấm|tránh(?!\\s+ảnh\\s+hưởng)|do\\s+not|don['’]?t|never|without)[^\\S\\n]+(?:(?:được|cần|nên|hề)[^\\S\\n]+)?(\\p{L}+)", "giu")
+const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|lam|sử|su|áp|ap|xây|xay|(?<!(?:mọi|moi)\\s)(?:người|nguoi)|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|(?<!(?:thành|thanh)\\s)(?:công|cong)|thông|thong|lợi|loi)[^\\S\\n]+)dung(?!\\s+(?:lượng|luong|sai|tích|tich|thu\\s+vien|goi\\s+y)(?!\\p{L}))"
+// Two spellings of one word: "xoá" and "xóa".
+const spelled = (text) => String(text ?? "").normalize("NFC").replace(/o([àáảãạ])(?!\p{L})/giu, (_, a) => "òóỏõọ"["àáảãạ".indexOf(a.toLowerCase())] + "a")
+const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d")
+// Words between the cue and the action: "không bao giờ push", "không được phép xóa", "don't ever push".
+const HELPERS = "được phép|cần thiết phải|cần phải|bao giờ|muốn|được|cần|nên|hề"
+const HELP = "(?:(?:" + HELPERS + "|" + plain(HELPERS) + "|ever|want(?:\\s+you)?\\s+to)[^\\S\\n]+){0,3}"
+// On one line: "Còn cần làm gì không" ends a prompt and forbids nothing in the next. "do not" cannot end one: it reads on
+// over a hard wrap. Group 1 is the cue, 2 the action, 3 the ones joined to it by "or".
+const CUE = "(?:(không|khong|đừng(?:[^\\S\\n]+có)?|" + DUNG + "(?:[^\\S\\n]+co)?|cấm|tránh(?!\\s+ảnh\\s+hưởng)|without)[^\\S\\n]+|(do\\s+not|don['’]?t|never)[^\\S\\n]*(?:[^\\S\\n]|\\n)[^\\S\\n]*)"
+const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])" + CUE + HELP + "(\\p{L}+)((?:(?:[^\\S\\n]*,)?[^\\S\\n]+(?:hay|hoặc|hoac|or)[^\\S\\n]+\\p{L}+)*)", "giu")
+// First syllables that are no action by themselves: the ban is the pair. "không yêu cầu ..." must not ban every row that
+// starts with "Yêu", nor "không cần chuẩn bị" one that starts with "Chuẩn hóa".
+const HALF_WORDS = new Set("truy cập xác phản phát thực hợp thiết yêu chuẩn trở tồn khả đồng thống bắt quan bao trọng mặc hoàn liên tương".split(" "))
 // What follows "không <verb>" when it reports a failure and forbids nothing: "không gửi được", "không đăng nhập được."
 // The same line only: the next prompt often starts with "Được rồi". "không xóa file được tạo hôm qua" is a passive: a ban.
-const FAILED = /^[^\S\n]+(?:được(?!\p{L})|(?!(?:nếu|khi|mà)\s)\p{L}+[^\S\n]+được(?:[^\S\n]+(?:nữa|vào|vì|do|ạ|à))?[^\S\n]*(?:[.,;:!?\n)]|$))/iu
-const reportsFailure = (text, m) => /^kh[ôo]ng$/i.test(m[1]) && FAILED.test(text.slice(m.index + m[0].length))
+const FAILED = /^[^\S\n]+(?:(?:được|duoc)(?!\p{L})|(?!(?:nếu|khi|mà)\s)\p{L}+[^\S\n]+(?:được|duoc)(?:[^\S\n]+(?:nữa|vào|vì|do|ạ|à))?[^\S\n]*(?:[.,;:!?\n)]|$))/iu
+// A verb of two syllables fails with an object too: "không kiểm tra được log trên máy này".
+const PAIR_FAILED = /^(?:đăng nhập|cài đặt|kết nối|(?:kiểm|tiếp) \p{L}+|(\p{L}+)[^\S\n]+\p{L}+)[^\S\n]+được(?!\p{L})/iu
+function reportsFailure(text, m) {
+  if (!/^kh[ôo]ng$/i.test(m[1] || "")) return false
+  const from = m.index + m[0].length - m[4].length - m[3].length
+  const pair = PAIR_FAILED.exec(text.slice(from))
+  if (m[4] && FAILED.test(text.slice(m.index + m[0].length))) return true // "không build hay chạy được"
+  return FAILED.test(text.slice(from + m[3].length)) || (!!pair && (!pair[1] || HALF_WORDS.has(pair[1].toLowerCase())))
+}
 
-export function forbiddenVerbs(text) {
+// "I don't want to run this by hand": the action stays welcome, done by something else.
+const BY_HAND = /^(?![^.,;:!?\n]*(?<!\p{L})(?:until|before|cho đến|trước khi|cho den|truoc khi))[^.,;:!?\n]*(?<!\p{L})(?:tay|thủ công|thu cong|by hand|manually)(?!\p{L})/iu
+// "Do not commit and push without running the tests" asks for the tests. "It does not pass, fix it without push" still
+// rules the push out: before a bare action only a negation in the same clause counts.
+const NEGATED_BEFORE = /(?<!\p{L})(?:not|never|cannot|(?:do|does|did|ca|wo|should)n?['’]?t)(?!\p{L})[^.!?\n]*$/iu
+const NEGATED = /(?<!\p{L})(?:not|never|cannot|(?:do|does|did|ca|wo|should)n?['’]?t)(?!\p{L})(?:(?!(?<!\p{L})(?:and|but|then)(?!\p{L}))[^.,;!?\n])*$/iu
+
+// The actions `text` rules out, as the word (or the pair of syllables) a row would start with. With `isPlain`, only those
+// behind a cue typed without accents: "khong chay test" is compared with rows whose accents are taken off.
+export function forbiddenVerbs(text, isPlain = false) {
   const out = new Set()
-  const t = String(text ?? "").normalize("NFC")
+  const t = spelled(text)
+  const isHalf = (word) => HALF_WORDS.has(word) || (isPlain && PLAIN_HALF_WORDS.has(plain(word)))
   for (const m of t.matchAll(PROHIBITION)) {
-    const verb = m[2].toLowerCase()
-    if (verb.length > 1 && !NOT_VERBS.has(verb) && !reportsFailure(t, m)) out.add(verb)
+    const cue = (m[1] || m[2]).toLowerCase()
+    if ((isPlain && !/^(?:khong|dung)/.test(cue)) || reportsFailure(t, m)) continue
+    const after = t.slice(m.index + m[0].length - m[4].length)
+    if (/\s(?:muốn|muon|want)\s/i.test(m[0]) && BY_HAND.test(after)) continue
+    // "đừng commit hay push" forbids both; "sao không đóng, hay merge luôn" asks for the second.
+    const joined = /^kh/.test(cue) && m[4].includes(",") ? [] : (m[4].match(/\p{L}+/gu) || []).filter((_, n) => n % 2)
+    for (const [i, word] of [m[3], ...joined].entries()) {
+      const verb = word.toLowerCase()
+      if (verb.length < 2 || NOT_VERBS.has(verb) || (isPlain && PLAIN_NOT_VERBS.has(plain(verb)))) continue
+      if (cue === "without") { // "merged without tests" names a thing, "without running it" an action
+        if ((/ing$/.test(verb) ? NEGATED_BEFORE : NEGATED).test(t.slice(0, m.index))) continue
+        if (/^(?:commit|push|deploy|merge|release)$/.test(verb)) out.add(verb)
+        else if (/ing$/.test(verb)) for (const base of [verb.slice(0, -3), verb.slice(0, -3) + "e", verb.slice(0, -4)]) out.add(base)
+        continue
+      }
+      const second = i ? "" : /^[^\S\n]+(\p{L}+)/u.exec(after)?.[1]?.toLowerCase()
+      if (!isHalf(verb) && !(/^b[ỏo]$/.test(verb) && /^(?:qua|s[óo]t)$/.test(second))) out.add(verb)
+      else if (second) out.add(verb + " " + second)
+    }
   }
   return [...out]
 }
 
 // What can follow "không" without naming an action: "không còn lỗi", "nếu không thì ...". And "không dùng công cụ" rules
 // out one thing, not every row that starts with "Dùng": the model, which reads the whole sentence, has to judge that one.
-// Phrases that open with a word which is an action only by itself: "không phát hiện lỗi" must not ban "Phát hành".
-const NO_BAN = /(?<![\p{L}\p{M}])(?:không|đừng|do not|don['’]?t|never|without) (?:sao(?! (?:lưu|chép))|xác định|hợp lệ|hoàn toàn|đồng ý|thống nhất|phát hiện|bắt buộc|tìm thấy|bỏ sót|bỏ qua|hết|an|this|that|all|new|more|its|my|your)(?![\p{L}\p{M}])/giu
+// Phrases that open with a word which is an action only by itself; after "đừng" they are bans ("đừng bỏ qua bước test").
+const HARMLESS = "sao(?! (?:lưu|chép))|xác định|hợp lệ|hoàn toàn|đồng ý|thống nhất|phát hiện|bắt buộc|kiểm soát|tìm (?:thấy|ra)|bỏ sót|bỏ qua|hết|an"
+const NO_BAN = new RegExp("(?<![\\p{L}\\p{M}])(?:không (?:" + HARMLESS + ")|khong (?:" + plain(HARMLESS) + ")|(?:do not|don['’]?t|never) (?:an|this|that|all|new|more|its|my|your))(?![\\p{L}\\p{M}])", "giu")
 const NO_ACTION = new Set(["còn", "thì", "khi", "và", "hoặc", "nếu", "đã", "để", "theo", "trong", "với", "sau", "rồi", "tự", "dùng", "use", "using"])
-export function dropForbidden(items, forbidden) {
+const PLAIN_NOT_VERBS = new Set([...NOT_VERBS, ...NO_ACTION, "ra", "biết"].map(plain))
+const PLAIN_HALF_WORDS = new Set([...HALF_WORDS].map(plain))
+// `unaccented`: the bans typed without accents (forbiddenVerbs with isPlain).
+export function dropForbidden(items, forbidden, unaccented = []) {
   const verbs = forbidden.filter((v) => !NO_ACTION.has(v))
-  if (!verbs.length) return items
+  if (!verbs.length && !unaccented.length) return items
   return items.filter((item) => {
-    const first = String(item.text).toLowerCase().normalize("NFC").split(/[^\p{L}]+/u).filter(Boolean).slice(0, 2)
-    return !first.some((w) => verbs.includes(w))
+    const words = spelled(item.text).toLowerCase().split(/[^\p{L}]+/u).filter(Boolean)
+    const starts = [words[0], words[1], words.slice(0, 2).join(" "), words.slice(1, 3).join(" ")].filter(Boolean)
+    return !starts.some((w) => verbs.includes(w) || unaccented.includes(plain(w)))
   })
 }
 
@@ -753,11 +806,12 @@ const INCOMPLETE_CONTEXT = "[followup context incomplete: stay silent]"
 const CONSTRAINT_CUE = /\b(?:do\s+not|don['’]?t|never|without|only|must|cannot|can['’]?t|no|not|require[ds]?)\b|không|khong|đừng|dung|cấm|tránh|chỉ/iu
 const NOT_A_CUE = /(?<![\p{L}\p{M}])(?:nội\s+dung|dung\s+lượng|tránh\s+ảnh\s+hưởng)(?!\p{L})/giu
 const SIMPLE_PROHIBITION = /^(?:do\s+not|don['’]?t|never|không|khong|đừng|dung|cấm|tránh)\s+\p{L}+/iu
-// "Không gửi được DM." matches a constraint cue but asks for nothing the filters could miss.
+// "Không gửi được DM." or "Không cần thiết." matches a constraint cue but asks for nothing the filters could miss.
 const onlyReportsFailure = (s) => {
   const t = s.trim().normalize("NFC")
   const found = [...t.matchAll(PROHIBITION)]
-  return found.length > 0 && found.every((m) => reportsFailure(t, m))
+  const isEmpty = (m) => m[3].toLowerCase() === "lỗi" || (HALF_WORDS.has(m[3].toLowerCase()) && !/^[^\S\n]+\p{L}/u.test(t.slice(m.index + m[0].length)))
+  return found.length > 0 && found.every((m) => reportsFailure(t, m) || isEmpty(m))
 }
 export function budgetUserText(text) {
   const t = String(text ?? "").trim()
@@ -773,14 +827,17 @@ export function budgetUserText(text) {
 
 // The recent prompts without the rows that came from this mod's menus: "Review the diff, do not commit" limits that one
 // step, and must not ban every later commit the way the user's own words do. The model still reads the whole prompt.
+const ENDS_IN_CUE = new RegExp("(?<![\\p{L}\\p{M}])(?:không|khong|đừng|dung|cấm|do\\s+not|don['’]?t|never)\\s+" + HELP + "$", "iu")
 function ownWords() {
-  const rows = history.flatMap((h) => h.items.filter((it) => it.tag !== "START").map((it) => normText(it.text).normalize("NFC")))
-    .sort((a, b) => b.length - a.length) // the longest match wins; a starter is the user's own text
-  return recentUser.flatMap((t) => t.split("\n")).map((line) => {
-    const text = normText(line.replace(/^\d+\. /, "")).normalize("NFC")
-    const row = rows.find((r) => text.startsWith(r)) // what the user typed after a row is theirs
-    return (row ? text.slice(row.length) : text).replace(NO_BAN, " ")
-  }).join("\n")
+  const rows = history.flatMap((h) => h.items.filter((it) => it.tag !== "START" && it.tag !== "INPUT").map((it) => normText(it.text).normalize("NFC")))
+    .sort((a, b) => b.length - a.length) // the longest match wins; a starter and an INPUT row are the user's own words
+  return recentUser.map((t) => t.split("\n").map((line) => {
+    const text = normText(line.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, "")).normalize("NFC")
+    // What the user typed around a row is theirs. A few words inside a sentence of theirs are no sent row.
+    // "Đừng <row>" is a ban of that very row.
+    const row = rows.find((r) => text.startsWith(r) || (r.length >= 20 && text.includes(r) && !ENDS_IN_CUE.test(text.slice(0, text.indexOf(r)))))
+    return (row ? text.replace(row, () => " ") : text).replace(NO_BAN, " ")
+  }).join("\n")).join("\n\n") // no cue reaches from one prompt into the next
 }
 
 function rememberUserText(text) {
@@ -1033,7 +1090,7 @@ function persist($) {
       const readIndex = async () => (await $.store.get("bands")) || []
       const index = await readIndex()
       // Pruning reads every stored session, so it runs once per process, and again only when this session left the index
-      // (another session's /fu forget) or its newer half (the oldest go first past the limit, and this one is in use).
+      // (another session's /fu forget all) or its newer half (the oldest go first past the limit, and this one is in use).
       const at = index.indexOf(key)
       if (pruned && at >= 0 && at >= index.length - MAX_STORED_SESSIONS / 2) return
       const gone = new Set([key])
@@ -1140,10 +1197,15 @@ const isLeadAlone = () => Boolean(lead) && enabled && !last.length && Boolean(no
 async function addLead($, surface) {
   if (!(await draftText($)).includes(normText(lead))) await addToDraft($, [lead], surface)
 }
-async function setNoMenu($, why) {
-  noMenu = { why, isBusy: typedAhead > 0 }
+// Both may have been set in another session. Unreadable = as they were.
+async function readShared($) {
+  try { langSetting = await loadLang($) } catch (err) { /* see above */ }
+  try { lead = await loadLead($) } catch (err) { /* see above */ }
+}
+async function setNoMenu($, why, dropped) {
+  const mine = noMenu = { why, isBusy: typedAhead > 0, ...(dropped ? { dropped } : {}) }
+  await readShared($)
   if (!lead) return
-  const mine = noMenu
   if (await backgroundAgentsBusy($)) mine.isBusy = true
   await redraw($)
 }
@@ -1690,6 +1752,7 @@ function track(work) {
 // notification turn left on screen; null after a typed prompt, and for /fu now and /fu ask, which are there to get
 // different ones.
 async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
+  const before = noMenu
   noMenu = null
   if (recentUser.some((t) => t.includes(INCOMPLETE_CONTEXT))) {
     await setNoMenu($, "context")
@@ -1698,9 +1761,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
   // 1) the session model through a cached fork (sees the whole task); 2) Haiku over the final answer if that fails.
   const [stats, rowLimit, avoid, style, commands] = await Promise.all([
     loadStats($), loadRows($), loadAvoid($), loadStyle($), loadCommands($)])
-  // Both may have been set in another session. Unreadable = as they were.
-  try { langSetting = await loadLang($) } catch (err) { /* see above */ }
-  try { lead = await loadLead($) } catch (err) { /* see above */ }
+  await readShared($)
   const tuning = computeTuning(stats, rowLimit, currentLang())
   // Anchor the menu on the user's LATEST request: leftovers from earlier turns are what made a real session drift.
   const latest = recentUser.length ? recentUser[recentUser.length - 1] : ""
@@ -1780,7 +1841,8 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     keep("missing", await dropMissingPaths($, items))
     if (epoch !== mine) return null // grounding is asynchronous too; forget/new prompts still invalidate it
     keep("checked", dropAlreadyChecked(items, turnChecks))
-    keep("forbidden", dropForbidden(items, forbiddenVerbs(ownWords())))
+    const own = ownWords()
+    keep("forbidden", dropForbidden(items, forbiddenVerbs(own), forbiddenVerbs(own, true)))
     // An open step passed this check when it was new, with the files of that turn, which this turn no longer knows.
     keep("offTopic", items.filter((it) => steps.includes(it) || dropOffTopic([it], latest, turnChecks).length))
     keep("unknown", dropUnknownCommands(items, known))
@@ -1790,11 +1852,21 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     if (epoch !== mine) return null
     const room = Math.min(isAsk ? Number(rowLimit) || MAX_ITEMS : tuning.maxItems, MAX_ITEMS - held.length)
     const rows = items.filter((it) => !held.some((h) => normText(h.text) === normText(it.text))).slice(0, room)
-    if (!rows.length) noMenu = parsed.length ? { why: "filtered", dropped } : { why: source === "fork" && DONE_LINE.test(text) ? "done" : "silent" } // Haiku saw only the final answer
-    // No question to ask, or nothing to add to a menu that is still open, is no reason to take the menu on screen away.
-    if (!rows.length && isAsk) return null
-    if (!rows.length && last.some((it) => !it.held) && noMenu.why === "silent") {
-      cost.push(["silent", "n"])
+    const why = rows.length ? "" : parsed.length ? "filtered" : source === "fork" && DONE_LINE.test(text) ? "done" : "silent" // Haiku saw only the final answer
+    if (why) {
+      await setNoMenu($, why, dropped)
+      if (epoch !== mine) return null
+    }
+    // No question to ask, or nothing to add to a menu that is still open, is no reason to take what is on screen away.
+    if (why && isAsk) {
+      const reply = { text: why === "filtered" ? whyLine().trim() : L().nowSilent }
+      noMenu = before
+      await redraw($)
+      return reply
+    }
+    // A model that saw the open rows and wrote none that hold up replaces them; /fu now did not show them to it.
+    if (last.some((it) => !it.held) && (why === "silent" || (why === "filtered" && !open))) {
+      cost.push(["silent", "n"], ...dropped)
       return null
     }
     // A notification turn kept the previous menu on screen: what the new one does not repeat goes into the history.
@@ -1810,7 +1882,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     collapsed = collapsed && open !== null && last.length > 0 && !fresh.length // folded away, and nothing new to see
     menuAt = Date.now()
     restored = false
-    const counts = rows.length ? fresh.map((item) => ["shown", item.tag]) : [["silent", "n"], ...(noMenu.why === "done" ? [["silent", "done"]] : [])]
+    const counts = rows.length ? fresh.map((item) => ["shown", item.tag]) : [["silent", "n"], ...(why === "done" ? [["silent", "done"]] : [])]
     for (const item of fresh) if (item.text.startsWith("/")) counts.push(["slash", "shown"])
     if (skills) counts.push(["slash", "offered"]) // turns in which at least one skill was described to the model
     const spent = cost
@@ -1836,7 +1908,7 @@ export function register(on, options) {
     lastAnswer = ""
     noMenu = null
     try {
-      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all, goal), or then 1 3 | no N | now | ask | lead | starters | hide | show | log | off | on | manual | auto | limit | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | goal | then 1 3|off | no N|clear | now | ask | lead text|mine|off | starters add text|add N|clear | hide | show | log | off | on | manual | auto | limit N|off | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget]" })
+      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all, goal), or then 1 3 | no N | now | ask | lead | starters | hide | show | log | off | on | manual | auto | limit | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | goal | then 1 3|off | no N|clear | now | ask | lead text|mine|off | starters add text|add N|clear | hide | show | log | off | on | manual | auto | limit N|off | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget [all]]" })
     } catch (err) {
       // A name clash must not stop the rest of session.start.
     }
@@ -1845,7 +1917,9 @@ export function register(on, options) {
 
   on("command.run", { command: "fu" }, async ($, e) => {
     const word = String(e.args ?? "").trim().toLowerCase()
-    if (word === "forget" || word === "quên") {
+    if (/^(?:forget|quên)(?: (?:all|hết|tất cả))?$/.test(word)) {
+      const isAll = word.includes(" ")
+      const own = sid // a /clear or /resume while the delete waits must not send it to the next conversation
       // Start loading settings, but invalidate its band restore and all older model work. A load already under way is
       // invalidated the same way and not waited for: deleting must not hang on it.
       const loading = firstLoad ? null : ensureLoaded($)
@@ -1855,12 +1929,18 @@ export function register(on, options) {
       // Reserve the delete before any await. New-generation persists queue behind it;
       // older writes already in flight finish first and cannot resurrect forgotten data.
       // Only bands are removed: statistics and row/language settings are kept.
-      habit = ""
+      if (isAll) habit = ""
       let count = 0
       const pending = stateWrites.then(async () => {
         try {
-          if (!sid) sid = String(await $.session.id())
-          const keys = new Set([...((await $.store.get("bands")) || []), "band:" + sid])
+          const id = own || String(await $.session.id())
+          if (!own && !sid) sid = id
+          if (!isAll) {
+            await $.store.delete("band:" + id)
+            await updateShared($, "bands", (now) => (now || []).filter((k) => k !== "band:" + id))
+            return
+          }
+          const keys = new Set([...((await $.store.get("bands")) || []), "band:" + id])
           // A record can outlive its place in the index. Claude Code 2.1.326 cannot list the keys: the index has to do.
           try { for (const k of await $.store.keys()) if (k.startsWith("band:")) keys.add(k) } catch (err) { /* as above */ }
           for (const k of keys) {
@@ -1875,7 +1955,7 @@ export function register(on, options) {
       await loading
       await pending
       await redraw($)
-      return { text: L().forgot(count) }
+      return { text: isAll ? L().forgot(count) : L().forgotHere }
     }
     await ensureLoaded($)
     if (word === "off" || word === "tắt") {
@@ -2110,8 +2190,9 @@ export function register(on, options) {
     // A failure here must never block the user's prompt.
     try { await ensureLoaded($) } catch (err) { /* ignore */ }
     // A notification, a scheduled prompt or a peer's message is not the user moving on: it neither teaches the language
-    // nor counts as a recent prompt, and the band stays on screen through the turn it starts. No origin = older engine.
-    if (!e.command && (e.isMeta || (e.origin && e.origin.kind !== "composer" && e.origin.kind !== "bridge"))) {
+    // nor counts as a recent prompt, and the band stays on screen through the turn it starts. No origin = older engine. "sdk" is
+    // what the person sends from an app that runs Claude Code through the Agent SDK.
+    if (!e.command && (e.isMeta || (e.origin && !["composer", "bridge", "sdk"].includes(e.origin.kind)))) {
       autoTurn = true
       return next(e)
     }
@@ -2119,6 +2200,10 @@ export function register(on, options) {
     // A /goal is a command to Claude Code but the user's new request to this mod, edited or typed by hand as well.
     const goal = /^\s*\/goal\s+(?!(?:clear|stop|off|reset|none|cancel)\s*$)(\S[\s\S]*)/i.exec(String(e.text || ""))
     if ((!e.command || goal) && e.turnId) typedAhead += 1 // typed while a turn runs (raised at Enter in the terminal)
+    if ((!e.command || goal) && noMenu) { // the line on its own may be up
+      noMenu = null
+      await redraw($)
+    }
     if (!e.command || goal) moveOn() // any other slash command (/fu stats, /model ...) is not 'moving on': a pending menu stays valid
     // While the mod is off it keeps nothing of what you type.
     try { if ((!e.command || goal) && enabled) rememberUserText(goal ? goal[1] : e.text) } catch (err) { /* ignore */ }
@@ -2149,14 +2234,12 @@ export function register(on, options) {
     typedAhead = 0 // the waiting prompt has started its turn (or several entered as one)
     const auto = autoTurn
     autoTurn = false
-    if (noMenu?.why === "done") { // work goes on, also when a notification started it
+    if (noMenu) { // work goes on, also when a notification started it: neither "nothing left" nor the user's own line fits
       noMenu = null
       await redraw($)
     }
     if (auto) return next(e)
     moveOn()
-    noMenu = null
-    if (lead) await redraw($) // the line on its own may be up
     lastAnswer = "" // the user moved on: /fu now waits for this turn's answer
     try { await ensureLoaded($) } catch (err) { /* ignore */ }
     try { await clear($, true) } catch (err) { /* ignore */ }
