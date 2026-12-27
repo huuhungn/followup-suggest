@@ -526,7 +526,10 @@ const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])" + CUE + HELP + "(\\p{L}+)((
 // ask for what follows the comma. So a list is made only of these words, which always change something, and "không" takes no
 // comma before the "or". Without accents "doi" is left out: it is also "đợi".
 const CHANGE = "(?:(?:commit|push|deploy|publish|edit|add|install|restart)(?:t?ing)?|(?:merg|delet|remov|chang|creat|releas)(?:e|ing)|modify|tạo|tao|thêm|them|sửa|sua|xóa|xoa|đổi|đóng|dong|ghi|gửi|gui|đẩy|cài|cai)(?!\\p{L})"
-const LIST = new RegExp(CHANGE + "(?:\\s*,\\s*" + CHANGE + "){1,6}(,?)\\s+(?:hay|hoặc|hoac|or)\\s+" + CHANGE + "(?![^.,;:!?\\n]*(?<!\\p{L})(?:được|duoc)(?!\\p{L}))", "iuy")
+const GAP = "(?:[^\\S\\n]|\\n(?!\\s*\\n))" // a hard wrap, never a blank line
+// "đừng push, sửa hay thêm test trước đã", "... cũng được", "... or add tests first": what follows the comma is the request.
+const ASKED = "(?![^.,;:!?\\n]*(?<!\\p{L})(?:được|duoc|trước đã|truoc da|thoải mái|thoai mai|freely|first(?=\\s*(?:[.,;:!?)]|$)))(?!\\p{L}))"
+const LIST = new RegExp(CHANGE + "(?:" + GAP + "*," + GAP + "*" + CHANGE + "){1,6}(,?)" + GAP + "+(?:hay|hoặc|hoac|or)" + GAP + "+" + CHANGE + ASKED, "iuy")
 function listAt(text, at, cue) {
   LIST.lastIndex = at
   const m = LIST.exec(text)
