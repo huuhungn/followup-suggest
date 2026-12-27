@@ -2143,7 +2143,7 @@ test('fix 3: /fu off stops recording prompts', async ($, on) => {
   expect(JSON.stringify(saved.recentUser)).not.toContain('1234')
 })
 
-test('fix 3: /fu forget deletes every stored session, keeps statistics and settings', async ($, on) => {
+test('fix 3: /fu forget all deletes every stored session, keeps statistics and settings', async ($, on) => {
   const seen = fresh()
   seen.store['band:other'] = { at: Date.now(), enabled: true, recentUser: ['secret prompt'], last: [{ tag: 'VERIFY', text: 'x' }], used: [], history: [] }
   seen.store['bands'] = ['band:other']
@@ -2156,7 +2156,7 @@ test('fix 3: /fu forget deletes every stored session, keeps statistics and setti
   await allSaved($)
   expect(seen.store['band:test-session']).toBeDefined()
   const statsBefore = JSON.stringify(seen.store['stats'])
-  const r: any = await $.command.run({ command: 'fu', args: 'forget' })
+  const r: any = await $.command.run({ command: 'fu', args: 'forget all' })
   expect(r.text).toContain('2')
   expect(seen.store['band:other']).toBeUndefined()
   expect(seen.store['band:test-session']).toBeUndefined()
@@ -2164,6 +2164,24 @@ test('fix 3: /fu forget deletes every stored session, keeps statistics and setti
   expect(JSON.stringify(seen.store['stats'])).toBe(statsBefore)
   expect(seen.store['rows']).toBe(2)
   expect(await band($)).not.toContain('Gợi ý tiếp theo')
+})
+
+test('/fu forget deletes what is stored of this session and leaves the others and the dismissed rows alone', async ($, on) => {
+  const seen = fresh()
+  const other = { at: Date.now(), enabled: true, recentUser: ['Việc khác'], last: [{ tag: 'VERIFY', text: 'x' }], used: [], history: [] }
+  Object.assign(seen.store, { 'band:other': other, bands: ['band:other'], avoid: ['Dòng đã bỏ'] })
+  stubs(on, THREE, null, seen)
+  await start($)
+  await send($, 'Sửa hàm parse')
+  await answered($)
+  await allSaved($)
+  expect(seen.store['bands']).toEqual(['band:other', 'band:test-session'])
+  expect((await fu($, 'forget')).text).toContain('của phiên này')
+  expect(seen.store['band:test-session']).toBeUndefined()
+  expect(seen.store['bands']).toEqual(['band:other'])
+  expect(seen.store['band:other']).toEqual(other)
+  expect(seen.store['avoid']).toEqual(['Dòng đã bỏ'])
+  expect(await band($)).not.toContain('[verify]')
 })
 
 test('fix 4: when session.surfaces is unavailable (older Claude Code) no model is called', async ($, on) => {
@@ -2406,7 +2424,7 @@ for (const key of ['band:test-session', 'bands']) {
     expect(visible).not.toContain('[verify]')
     await allSaved($)
     expect(seen.store['band:test-session']).toBeUndefined()
-    expect(seen.store.bands).toBeUndefined()
+    expect(seen.store.bands ?? []).toEqual([])
     expect(await band($)).not.toContain('[verify]')
   })
 }
@@ -2457,7 +2475,7 @@ for (const boundary of ['initial load', 'command listing']) {
     expect(result?.text).toBeFalsy()
     await allSaved($)
     expect(seen.store['band:test-session']).toBeUndefined()
-    expect(seen.store.bands).toBeUndefined()
+    expect(seen.store.bands ?? []).toEqual([])
   })
 }
 
@@ -2495,7 +2513,7 @@ test('/fu forget invalidates a fork already waiting for its answer', async ($, o
   expect(await band($)).not.toContain('[verify]')
   await allSaved($)
   expect(seen.store['band:test-session']).toBeUndefined()
-  expect(seen.store.bands).toBeUndefined()
+  expect(seen.store.bands ?? []).toEqual([])
 })
 
 test('/fu forget invalidates the fork before its first store await completes', async ($, on) => {
@@ -2535,7 +2553,7 @@ test('/fu forget prevents resurrection while the completed fork is grounding pat
   expect(await band($)).not.toContain('parser.ts')
   await allSaved($)
   expect(seen.store['band:test-session']).toBeUndefined()
-  expect(seen.store.bands).toBeUndefined()
+  expect(seen.store.bands ?? []).toEqual([])
 })
 
 test('a long latest request retains its first and last anchors and middle prohibition within the budget', async ($, on) => {
@@ -2719,7 +2737,7 @@ test('/fu forget prevents a store write after the fork has started updating stat
   expect(await band($)).not.toContain('[verify]')
   await allSaved($)
   expect(seen.store['band:test-session']).toBeUndefined()
-  expect(seen.store.bands).toBeUndefined()
+  expect(seen.store.bands ?? []).toEqual([])
 })
 
 test('/fu style steers every later menu until it is switched off', async ($, on) => {
@@ -2842,13 +2860,13 @@ test('/fu now in automatic mode asks again for the last answer', async ($, on) =
   expect((seen.store['band:test-session'] as any).history[1].items[0]).toEqual({ tag: 'VERIFY', text: 'Chạy lại toàn bộ test của thay đổi này', state: 'inserted' })
 })
 
-test('/fu forget also deletes the dismissed rows and the remembered answer', async ($, on) => {
+test('/fu forget all also deletes the dismissed rows and the remembered answer', async ($, on) => {
   const seen = fresh()
   stubs(on, THREE, null, seen)
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   await $.command.run({ command: 'fu', args: 'no 2' })
-  await $.command.run({ command: 'fu', args: 'forget' })
+  await $.command.run({ command: 'fu', args: 'forget all' })
   await allSaved($)
   expect(seen.store.avoid).toBeUndefined()
   const now: any = await $.command.run({ command: 'fu', args: 'now' })
@@ -3949,7 +3967,7 @@ test('the history keeps the last 10 menus', async ($, on) => {
 })
 
 for (const noKeys of [false, true]) {
-  test('/fu forget ' + (noKeys ? 'falls back to the index where keys cannot be listed' : 'deletes records that left the index'), async ($, on) => {
+  test('/fu forget all ' + (noKeys ? 'falls back to the index where keys cannot be listed' : 'deletes records that left the index'), async ($, on) => {
     const seen = blank()
     seen.noKeys = noKeys
     seen.store['band:indexed'] = savedBand({})
@@ -3957,7 +3975,7 @@ for (const noKeys of [false, true]) {
     seen.store['bands'] = ['band:indexed']
     stubs(on, THREE, null, seen)
     await start($)
-    await fu($, 'forget')
+    await fu($, 'forget all')
     expect(seen.store['band:indexed']).toBeUndefined()
     if (noKeys) expect(seen.store['band:orphan']).toBeDefined()
     else expect(seen.store['band:orphan']).toBeUndefined()
@@ -4058,7 +4076,7 @@ test('a first line sent in three sessions is offered once as the opening line, a
   await fu($, 'lead mine')
   expect(seen.store['lead']).toBe(LEAD)
   await fu($, 'lead off')
-  await fu($, 'forget')
+  await fu($, 'forget all')
   expect((await fu($, 'lead mine')).text).toContain('chưa thấy câu mở đầu nào')
 })
 
@@ -4304,6 +4322,8 @@ test('a ban is found behind helper words, in a list, over a hard wrap and withou
     ['finish it without running the tests', 'Run the tests'], ['without changing the API', 'Change the API'],
     ['khong chay test', 'Chạy test'], ['dung xoa file cu', 'Xóa file cũ'], ['khong duoc xoa file', 'Xóa file cũ'], ['dung bao gio day len main', 'Đẩy nhánh lên main'],
     ['đừng kiểm tra lại nữa', 'Kiểm tra log'], ['không phát hành', 'Phát hành bản vá'], ['khong kiem tra lai nua', 'Kiểm tra log'],
+    ['đừng commit cho đến khi tôi kiểm tra bằng tay', 'Commit thay đổi'], ["don't delete the manually added rows", 'Delete the old rows'], ['đừng bỏ test cũ', 'Bỏ các test cũ'],
+    ['It does not pass, fix it without push', 'Push the branch'], ['Do not touch the tests and finish without deploy', 'Deploy it'],
     ['đừng kiểm nữa', 'Kiểm tra log'], ['đừng tiếp nữa', 'Tiếp tục sửa'], ['không xoá video', 'Xóa video cũ'], ['không cần chuẩn hoá tên', 'Chuẩn hóa tên file'],
     ['khong phat hanh', 'Phát hành bản vá'], ['fix it without commit', 'Commit the fix'], ['do it without push or deploy', 'Deploy it'],
   ]) expect([prompt, banned(prompt, row)]).toEqual([prompt, true])
@@ -4315,7 +4335,7 @@ test('a ban is found behind helper words, in a list, over a hard wrap and withou
     ['sao không đóng, hay merge luôn', 'Merge nhánh'], ['không chạy, sửa giúp tôi', 'Sửa hàm parse'],
     ["Don't merge without running the tests", 'Run the tests'], ['never push without testing first', 'Test the parser'], ['không build hay chạy được', 'Chạy lại'],
     ['tôi không muốn chạy tay mỗi ngày', 'Chạy tự động bằng cron'], ["I don't want to write this by hand", 'Write a script for it'],
-    ['đừng bỏ sót file nào', 'Bỏ cột thừa'], ['khong phan hoi', 'Phân tích log'], ['lam dung thiet ke', 'Thiết kế lại form'],
+    ['đừng bỏ sót file nào', 'Bỏ cột thừa'], ['khong phan hoi', 'Phân tích log'], ['dung thu vien co san', 'Thử lại bản build'], ['lam dung thiet ke', 'Thiết kế lại form'],
   ]) expect([prompt, banned(prompt, row)]).toEqual([prompt, false])
 })
 

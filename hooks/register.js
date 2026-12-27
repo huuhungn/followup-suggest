@@ -123,6 +123,7 @@ export const STRINGS = {
     modelError: (msg) => "could not reach the model (" + msg + ")",
     modelSilent: (why) => "the model did not answer (" + why + ")",
     unknownReason: "unknown reason",
+    forgotHere: "deleted the stored menus, history and recent prompts of this session (statistics and settings kept). /fu forget all does so for every session.",
     forgot: (n) => "deleted the stored menus, history and recent prompts of " + plural(n, "session", "sessions") + " (statistics and settings kept).",
     needsNewer: "suggestions need a newer Claude Code (the model.fork mods API is missing); off for this session.",
     unread: "could not read the saved suggestions; nothing is saved over them until they can be read.",
@@ -237,6 +238,7 @@ export const STRINGS = {
     modelError: (msg) => "không gọi được model (" + msg + ")",
     modelSilent: (why) => "model không trả lời (" + why + ")",
     unknownReason: "không rõ lý do",
+    forgotHere: "đã xóa menu, lịch sử và prompt gần đây đã lưu của phiên này (giữ thống kê và cài đặt). /fu forget all để xóa của mọi phiên.",
     forgot: (n) => "đã xóa menu, lịch sử và prompt gần đây đã lưu của " + n + " phiên (giữ thống kê và cài đặt).",
     needsNewer: "gợi ý cần Claude Code mới hơn (thiếu API model.fork của mods); tắt trong phiên này.",
     unread: "chưa đọc được gợi ý đã lưu; sẽ không ghi đè cho tới khi đọc được.",
@@ -509,7 +511,7 @@ let recentUser = []
 
 // Each cue starts a word. "dung" is "đừng" typed without accents, but also half of "nội dung", "dung lượng" and, without
 // accents, "sử dụng", "người dùng", "xây dựng" ...: those pairs are left out.
-const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|lam|sử|su|áp|ap|xây|xay|(?<!(?:mọi|moi)\\s)(?:người|nguoi)|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|(?<!(?:thành|thanh)\\s)(?:công|cong)|thông|thong|lợi|loi)[^\\S\\n]+)dung(?!\\s+(?:lượng|luong|sai|tích|tich)(?!\\p{L}))"
+const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|lam|sử|su|áp|ap|xây|xay|(?<!(?:mọi|moi)\\s)(?:người|nguoi)|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|(?<!(?:thành|thanh)\\s)(?:công|cong)|thông|thong|lợi|loi)[^\\S\\n]+)dung(?!\\s+(?:lượng|luong|sai|tích|tich|thu\\s+vien|goi\\s+y)(?!\\p{L}))"
 // Two spellings of one word: "xoá" and "xóa".
 const spelled = (text) => String(text ?? "").normalize("NFC").replace(/o([àáảãạ])(?!\p{L})/giu, (_, a) => "òóỏõọ"["àáảãạ".indexOf(a.toLowerCase())] + "a")
 const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d")
@@ -522,7 +524,7 @@ const CUE = "(?:(không|khong|đừng(?:[^\\S\\n]+có)?|" + DUNG + "(?:[^\\S\\n]
 const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])" + CUE + HELP + "(\\p{L}+)((?:(?:[^\\S\\n]*,)?[^\\S\\n]+(?:hay|hoặc|hoac|or)[^\\S\\n]+\\p{L}+)*)", "giu")
 // First syllables that are no action by themselves: the ban is the pair. "không yêu cầu ..." must not ban every row that
 // starts with "Yêu", nor "không cần chuẩn bị" one that starts with "Chuẩn hóa".
-const HALF_WORDS = new Set("truy cập xác phản phát thực hợp thiết yêu chuẩn trở tồn khả đồng thống bắt quan bao trọng mặc hoàn liên tương bỏ".split(" "))
+const HALF_WORDS = new Set("truy cập xác phản phát thực hợp thiết yêu chuẩn trở tồn khả đồng thống bắt quan bao trọng mặc hoàn liên tương".split(" "))
 // What follows "không <verb>" when it reports a failure and forbids nothing: "không gửi được", "không đăng nhập được."
 // The same line only: the next prompt often starts with "Được rồi". "không xóa file được tạo hôm qua" is a passive: a ban.
 const FAILED = /^[^\S\n]+(?:(?:được|duoc)(?!\p{L})|(?!(?:nếu|khi|mà)\s)\p{L}+[^\S\n]+(?:được|duoc)(?:[^\S\n]+(?:nữa|vào|vì|do|ạ|à))?[^\S\n]*(?:[.,;:!?\n)]|$))/iu
@@ -537,9 +539,9 @@ function reportsFailure(text, m) {
 }
 
 // "I don't want to run this by hand": the action stays welcome, done by something else.
-const BY_HAND = /^[^.,;:!?\n]*(?<!\p{L})(?:tay|thủ công|by hand|manually)(?!\p{L})/iu
+const BY_HAND = /^(?![^.,;:!?\n]*(?<!\p{L})(?:until|before|cho đến|trước khi))[^.,;:!?\n]*(?<!\p{L})(?:tay|thủ công|by hand|manually)(?!\p{L})/iu
 // "Do not merge without running the tests" asks for the tests.
-const NEGATED = /(?<!\p{L})(?:not|never|cannot|(?:do|does|did|ca|wo|should)n?['’]?t)(?!\p{L})[^.!?\n]*$/iu
+const NEGATED = /(?<!\p{L})(?:not|never|cannot|(?:do|does|did|ca|wo|should)n?['’]?t)(?!\p{L})(?:(?!(?<!\p{L})(?:and|but|then)(?!\p{L}))[^.,;!?\n])*$/iu
 
 // The actions `text` rules out, as the word (or the pair of syllables) a row would start with. With `isPlain`, only those
 // behind a cue typed without accents: "khong chay test" is compared with rows whose accents are taken off.
@@ -551,7 +553,7 @@ export function forbiddenVerbs(text, isPlain = false) {
     const cue = (m[1] || m[2]).toLowerCase()
     if ((isPlain && !/^(?:khong|dung)/.test(cue)) || reportsFailure(t, m)) continue
     const after = t.slice(m.index + m[0].length - m[4].length)
-    if (BY_HAND.test(after)) continue
+    if (/\s(?:muốn|want)\s/i.test(m[0]) && BY_HAND.test(after)) continue
     // "đừng commit hay push" forbids both; "sao không đóng, hay merge luôn" asks for the second.
     const joined = /^kh/.test(cue) && m[4].includes(",") ? [] : (m[4].match(/\p{L}+/gu) || []).filter((_, n) => n % 2)
     for (const [i, word] of [m[3], ...joined].entries()) {
@@ -564,7 +566,7 @@ export function forbiddenVerbs(text, isPlain = false) {
         continue
       }
       const second = i ? "" : /^[^\S\n]+(\p{L}+)/u.exec(after)?.[1]?.toLowerCase()
-      if (!isHalf(verb)) out.add(verb)
+      if (!isHalf(verb) && !(/^b[ỏo]$/.test(verb) && /^(?:qua|s[óo]t)$/.test(second))) out.add(verb)
       else if (second) out.add(verb + " " + second)
     }
   }
@@ -1904,7 +1906,7 @@ export function register(on, options) {
     lastAnswer = ""
     noMenu = null
     try {
-      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all, goal), or then 1 3 | no N | now | ask | lead | starters | hide | show | log | off | on | manual | auto | limit | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | goal | then 1 3|off | no N|clear | now | ask | lead text|mine|off | starters add text|add N|clear | hide | show | log | off | on | manual | auto | limit N|off | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget]" })
+      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all, goal), or then 1 3 | no N | now | ask | lead | starters | hide | show | log | off | on | manual | auto | limit | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | goal | then 1 3|off | no N|clear | now | ask | lead text|mine|off | starters add text|add N|clear | hide | show | log | off | on | manual | auto | limit N|off | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget [all]]" })
     } catch (err) {
       // A name clash must not stop the rest of session.start.
     }
@@ -1913,7 +1915,8 @@ export function register(on, options) {
 
   on("command.run", { command: "fu" }, async ($, e) => {
     const word = String(e.args ?? "").trim().toLowerCase()
-    if (word === "forget" || word === "quên") {
+    if (/^(?:forget|quên)(?: (?:all|hết|tất cả))?$/.test(word)) {
+      const isAll = word.includes(" ")
       // Start loading settings, but invalidate its band restore and all older model work. A load already under way is
       // invalidated the same way and not waited for: deleting must not hang on it.
       const loading = firstLoad ? null : ensureLoaded($)
@@ -1923,11 +1926,16 @@ export function register(on, options) {
       // Reserve the delete before any await. New-generation persists queue behind it;
       // older writes already in flight finish first and cannot resurrect forgotten data.
       // Only bands are removed: statistics and row/language settings are kept.
-      habit = ""
+      if (isAll) habit = ""
       let count = 0
       const pending = stateWrites.then(async () => {
         try {
           if (!sid) sid = String(await $.session.id())
+          if (!isAll) {
+            await $.store.delete("band:" + sid)
+            await updateShared($, "bands", (now) => (now || []).filter((k) => k !== "band:" + sid))
+            return
+          }
           const keys = new Set([...((await $.store.get("bands")) || []), "band:" + sid])
           // A record can outlive its place in the index. Claude Code 2.1.326 cannot list the keys: the index has to do.
           try { for (const k of await $.store.keys()) if (k.startsWith("band:")) keys.add(k) } catch (err) { /* as above */ }
@@ -1943,7 +1951,7 @@ export function register(on, options) {
       await loading
       await pending
       await redraw($)
-      return { text: L().forgot(count) }
+      return { text: isAll ? L().forgot(count) : L().forgotHere }
     }
     await ensureLoaded($)
     if (word === "off" || word === "tắt") {

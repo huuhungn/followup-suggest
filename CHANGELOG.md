@@ -2,8 +2,10 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
-## 2.8.1 (2026-12-27)
+## 2.9.0 (2026-12-27)
 
+- `/fu forget` now deletes what is stored of the current session only; `/fu forget all` does it for every session, which is
+  what `/fu forget` did before. Typed to clear one conversation, it wiped all the others too.
 - Fixed: many ways to forbid an action were not recognized, so its row was still offered: a word between the "not" and the
   action ("don't ever push", "I don't want you to push" and their Vietnamese forms), a second action joined by "or", a line
   break after "do not", and Vietnamese typed without accents.

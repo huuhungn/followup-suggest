@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.8.1.
+Version 2.9.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -164,7 +164,8 @@ placeholder or a question, are not counted).
 | `/fu rows 1-5\|auto` | Set the most rows a menu may have, or let the mod decide. Applies to all sessions |
 | `/fu stats`, `/fu tune` | Usage numbers and what the menus cost (the line ends with On. or Off.), and the automatic adjustments they caused |
 | `/fu reset` | Clear the usage statistics, which also clears the automatic adjustments. Row limit, language, manual mode, usage limit, style, opening line, starters and dismissed rows are kept |
-| `/fu forget` | Delete every stored menu, kept row, history, recent prompt and dismissed row, for all sessions. Statistics, settings and starters are kept |
+| `/fu forget` | Delete the stored menu, kept rows, history and recent prompts of this session |
+| `/fu forget all` | The same for every session, and the dismissed rows. Statistics, settings and starters are kept |
 
 Clicking a row, the insert-all line or the folded line does the same as the matching command. Any other argument shows
 the usage line while a menu is shown; without a menu it gets the same reply as `/fu`.
@@ -206,8 +207,8 @@ Statistics are kept across all sessions and do not decay. Once at least 20 sugge
   The entire retained latest request anchors both the fork and fallback; constraint detection is heuristic, not a
   general natural-language permission system. Sessions are kept for 30 days, at most 100 of them. Usage statistics,
   the row limit, language, manual mode, usage limit, style, opening line, starters and the last 10 dismissed rows have no time limit. `/fu forget` deletes
-  the per-session data and the dismissed rows, and invalidates pending menu work in the current session; it does not
-  stop another already-running session from recording new data.
+  the data of this session and `/fu forget all` that of every session and the dismissed rows. Both invalidate pending menu
+  work in the current session; `/fu forget all` does not stop another already-running session from recording new data.
 - Each answer of 60 characters or more costs one extra model call (a cached fork of your session), or two when the fork
   fails and Haiku is asked instead; in manual mode only `/fu now` makes that call. `/fu ask` is one more call each time you use it. The call is made before the filters,
   so a menu that ends up empty still costs it. The style text and the dismissed rows are sent with every call.
