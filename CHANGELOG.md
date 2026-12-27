@@ -9,7 +9,9 @@ All notable changes to this project. Versions before 2.0 were private builds.
   break after "do not", and Vietnamese typed without accents.
 - Fixed: phrases that forbid nothing dropped rows. Vietnamese verbs of two syllables were compared by the first one only, so
   the words for "not required" or "does not respond" banned unrelated rows; they are now compared whole. "Could not check
-  the log" no longer bans every check, nor "merged without tests" the tests.
+  the log" no longer bans every check, nor "merged without tests" the tests, and "do not merge without running the tests"
+  or "I don't want to do this by hand" keeps the row that does it. The two spellings of a word such as the one for
+  "delete" count as one.
 - Fixed: a limit inside a sent row became the user's own ban when anything was typed before the row. A sent input row, which
   is the user's decision, binds again.
 - Fixed: `/fu now` threw the menu away when the filters dropped every new row, and `/fu ask` without a question to ask

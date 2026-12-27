@@ -509,7 +509,9 @@ let recentUser = []
 
 // Each cue starts a word. "dung" is "đừng" typed without accents, but also half of "nội dung", "dung lượng" and, without
 // accents, "sử dụng", "người dùng", "xây dựng" ...: those pairs are left out.
-const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|sử|su|áp|ap|xây|xay|(?<!(?:mọi|moi)\\s)(?:người|nguoi)|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|(?<!(?:thành|thanh)\\s)(?:công|cong)|thông|thong|lợi|loi)[^\\S\\n]+)dung(?!\\s+(?:lượng|luong|sai|tích|tich)(?!\\p{L}))"
+const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|lam|sử|su|áp|ap|xây|xay|(?<!(?:mọi|moi)\\s)(?:người|nguoi)|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|(?<!(?:thành|thanh)\\s)(?:công|cong)|thông|thong|lợi|loi)[^\\S\\n]+)dung(?!\\s+(?:lượng|luong|sai|tích|tich)(?!\\p{L}))"
+// Two spellings of one word: "xoá" and "xóa".
+const spelled = (text) => String(text ?? "").normalize("NFC").replace(/o([àáảãạ])(?!\p{L})/giu, (_, a) => "òóỏõọ"["àáảãạ".indexOf(a.toLowerCase())] + "a")
 const plain = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d")
 // Words between the cue and the action: "không bao giờ push", "không được phép xóa", "don't ever push".
 const HELPERS = "được phép|cần thiết phải|cần phải|bao giờ|muốn|được|cần|nên|hề"
@@ -518,41 +520,51 @@ const HELP = "(?:(?:" + HELPERS + "|" + plain(HELPERS) + "|ever|want(?:\\s+you)?
 // over a hard wrap. Group 1 is the cue, 2 the action, 3 the ones joined to it by "or".
 const CUE = "(?:(không|khong|đừng(?:[^\\S\\n]+có)?|" + DUNG + "(?:[^\\S\\n]+co)?|cấm|tránh(?!\\s+ảnh\\s+hưởng)|without)[^\\S\\n]+|(do\\s+not|don['’]?t|never)[^\\S\\n]*(?:[^\\S\\n]|\\n)[^\\S\\n]*)"
 const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])" + CUE + HELP + "(\\p{L}+)((?:(?:[^\\S\\n]*,)?[^\\S\\n]+(?:hay|hoặc|hoac|or)[^\\S\\n]+\\p{L}+)*)", "giu")
-// First syllables that are no action by themselves: the ban is the pair. "không yêu cầu ..." must not ban "Yêu ...", nor
-// "không kiểm soát" every "Kiểm tra" row.
-const HALF_WORDS = new Set("kiểm truy cập xác phản phát thực hợp thiết yêu tiếp chuẩn trở tồn khả đồng thống bắt quan bao trọng mặc hoàn liên tương".split(" "))
+// First syllables that are no action by themselves: the ban is the pair. "không yêu cầu ..." must not ban every row that
+// starts with "Yêu", nor "không cần chuẩn bị" one that starts with "Chuẩn hóa".
+const HALF_WORDS = new Set("truy cập xác phản phát thực hợp thiết yêu chuẩn trở tồn khả đồng thống bắt quan bao trọng mặc hoàn liên tương bỏ".split(" "))
 // What follows "không <verb>" when it reports a failure and forbids nothing: "không gửi được", "không đăng nhập được."
 // The same line only: the next prompt often starts with "Được rồi". "không xóa file được tạo hôm qua" is a passive: a ban.
 const FAILED = /^[^\S\n]+(?:(?:được|duoc)(?!\p{L})|(?!(?:nếu|khi|mà)\s)\p{L}+[^\S\n]+(?:được|duoc)(?:[^\S\n]+(?:nữa|vào|vì|do|ạ|à))?[^\S\n]*(?:[.,;:!?\n)]|$))/iu
 // A verb of two syllables fails with an object too: "không kiểm tra được log trên máy này".
-const PAIR_FAILED = /^(?:(?:đăng nhập|cài đặt|kết nối)|(\p{L}+)[^\S\n]+\p{L}+)[^\S\n]+được(?!\p{L})/iu
+const PAIR_FAILED = /^(?:đăng nhập|cài đặt|kết nối|(?:kiểm|tiếp) \p{L}+|(\p{L}+)[^\S\n]+\p{L}+)[^\S\n]+được(?!\p{L})/iu
 function reportsFailure(text, m) {
   if (!/^kh[ôo]ng$/i.test(m[1] || "")) return false
   const from = m.index + m[0].length - m[4].length - m[3].length
   const pair = PAIR_FAILED.exec(text.slice(from))
+  if (m[4] && FAILED.test(text.slice(m.index + m[0].length))) return true // "không build hay chạy được"
   return FAILED.test(text.slice(from + m[3].length)) || (!!pair && (!pair[1] || HALF_WORDS.has(pair[1].toLowerCase())))
 }
+
+// "I don't want to run this by hand": the action stays welcome, done by something else.
+const BY_HAND = /^[^.,;:!?\n]*(?<!\p{L})(?:tay|thủ công|by hand|manually)(?!\p{L})/iu
+// "Do not merge without running the tests" asks for the tests.
+const NEGATED = /(?<!\p{L})(?:not|never|cannot|(?:do|does|did|ca|wo|should)n?['’]?t)(?!\p{L})[^.!?\n]*$/iu
 
 // The actions `text` rules out, as the word (or the pair of syllables) a row would start with. With `isPlain`, only those
 // behind a cue typed without accents: "khong chay test" is compared with rows whose accents are taken off.
 export function forbiddenVerbs(text, isPlain = false) {
   const out = new Set()
-  const t = String(text ?? "").normalize("NFC")
+  const t = spelled(text)
+  const isHalf = (word) => HALF_WORDS.has(word) || (isPlain && PLAIN_HALF_WORDS.has(plain(word)))
   for (const m of t.matchAll(PROHIBITION)) {
     const cue = (m[1] || m[2]).toLowerCase()
     if ((isPlain && !/^(?:khong|dung)/.test(cue)) || reportsFailure(t, m)) continue
     const after = t.slice(m.index + m[0].length - m[4].length)
+    if (BY_HAND.test(after)) continue
     // "đừng commit hay push" forbids both; "sao không đóng, hay merge luôn" asks for the second.
     const joined = /^kh/.test(cue) && m[4].includes(",") ? [] : (m[4].match(/\p{L}+/gu) || []).filter((_, n) => n % 2)
     for (const [i, word] of [m[3], ...joined].entries()) {
       const verb = word.toLowerCase()
       if (verb.length < 2 || NOT_VERBS.has(verb) || (isPlain && PLAIN_NOT_VERBS.has(plain(verb)))) continue
       if (cue === "without") { // "merged without tests" names a thing, "without running it" an action
-        if (/ing$/.test(verb)) for (const base of [verb.slice(0, -3), verb.slice(0, -3) + "e", verb.slice(0, -4)]) out.add(base)
+        if (NEGATED.test(t.slice(0, m.index))) continue
+        if (/^(?:commit|push|deploy|merge|release)$/.test(verb)) out.add(verb)
+        else if (/ing$/.test(verb)) for (const base of [verb.slice(0, -3), verb.slice(0, -3) + "e", verb.slice(0, -4)]) out.add(base)
         continue
       }
       const second = i ? "" : /^[^\S\n]+(\p{L}+)/u.exec(after)?.[1]?.toLowerCase()
-      if (!HALF_WORDS.has(verb)) out.add(verb)
+      if (!isHalf(verb)) out.add(verb)
       else if (second) out.add(verb + " " + second)
     }
   }
@@ -562,15 +574,17 @@ export function forbiddenVerbs(text, isPlain = false) {
 // What can follow "không" without naming an action: "không còn lỗi", "nếu không thì ...". And "không dùng công cụ" rules
 // out one thing, not every row that starts with "Dùng": the model, which reads the whole sentence, has to judge that one.
 // Phrases that open with a word which is an action only by itself; after "đừng" they are bans ("đừng bỏ qua bước test").
-const NO_BAN = /(?<![\p{L}\p{M}])(?:không (?:sao(?! (?:lưu|chép))|tìm (?:thấy|ra)|bỏ sót|bỏ qua|hết|an)|(?:do not|don['’]?t|never) (?:an|this|that|all|new|more|its|my|your))(?![\p{L}\p{M}])/giu
+const HARMLESS = "sao(?! (?:lưu|chép))|xác định|hợp lệ|hoàn toàn|đồng ý|thống nhất|phát hiện|bắt buộc|kiểm soát|tìm (?:thấy|ra)|bỏ sót|bỏ qua|hết|an"
+const NO_BAN = new RegExp("(?<![\\p{L}\\p{M}])(?:không (?:" + HARMLESS + ")|khong (?:" + plain(HARMLESS) + ")|(?:do not|don['’]?t|never) (?:an|this|that|all|new|more|its|my|your))(?![\\p{L}\\p{M}])", "giu")
 const NO_ACTION = new Set(["còn", "thì", "khi", "và", "hoặc", "nếu", "đã", "để", "theo", "trong", "với", "sau", "rồi", "tự", "dùng", "use", "using"])
-const PLAIN_NOT_VERBS = new Set([...NOT_VERBS, ...NO_ACTION, "ra", "biết", "sao", "quan"].map(plain))
+const PLAIN_NOT_VERBS = new Set([...NOT_VERBS, ...NO_ACTION, "ra", "biết"].map(plain))
+const PLAIN_HALF_WORDS = new Set([...HALF_WORDS].map(plain))
 // `unaccented`: the bans typed without accents (forbiddenVerbs with isPlain).
 export function dropForbidden(items, forbidden, unaccented = []) {
   const verbs = forbidden.filter((v) => !NO_ACTION.has(v))
   if (!verbs.length && !unaccented.length) return items
   return items.filter((item) => {
-    const words = String(item.text).toLowerCase().normalize("NFC").split(/[^\p{L}]+/u).filter(Boolean)
+    const words = spelled(item.text).toLowerCase().split(/[^\p{L}]+/u).filter(Boolean)
     const starts = [words[0], words[1], words.slice(0, 2).join(" "), words.slice(1, 3).join(" ")].filter(Boolean)
     return !starts.some((w) => verbs.includes(w) || unaccented.includes(plain(w)))
   })
@@ -788,11 +802,12 @@ const INCOMPLETE_CONTEXT = "[followup context incomplete: stay silent]"
 const CONSTRAINT_CUE = /\b(?:do\s+not|don['’]?t|never|without|only|must|cannot|can['’]?t|no|not|require[ds]?)\b|không|khong|đừng|dung|cấm|tránh|chỉ/iu
 const NOT_A_CUE = /(?<![\p{L}\p{M}])(?:nội\s+dung|dung\s+lượng|tránh\s+ảnh\s+hưởng)(?!\p{L})/giu
 const SIMPLE_PROHIBITION = /^(?:do\s+not|don['’]?t|never|không|khong|đừng|dung|cấm|tránh)\s+\p{L}+/iu
-// "Không gửi được DM." matches a constraint cue but asks for nothing the filters could miss.
+// "Không gửi được DM." or "Không cần thiết." matches a constraint cue but asks for nothing the filters could miss.
 const onlyReportsFailure = (s) => {
   const t = s.trim().normalize("NFC")
   const found = [...t.matchAll(PROHIBITION)]
-  return found.length > 0 && found.every((m) => reportsFailure(t, m))
+  const isEmpty = (m) => m[3].toLowerCase() === "lỗi" || (HALF_WORDS.has(m[3].toLowerCase()) && !/^[^\S\n]+\p{L}/u.test(t.slice(m.index + m[0].length)))
+  return found.length > 0 && found.every((m) => reportsFailure(t, m) || isEmpty(m))
 }
 export function budgetUserText(text) {
   const t = String(text ?? "").trim()
@@ -808,15 +823,17 @@ export function budgetUserText(text) {
 
 // The recent prompts without the rows that came from this mod's menus: "Review the diff, do not commit" limits that one
 // step, and must not ban every later commit the way the user's own words do. The model still reads the whole prompt.
+const ENDS_IN_CUE = new RegExp("(?<![\\p{L}\\p{M}])(?:không|khong|đừng|dung|cấm|do\\s+not|don['’]?t|never)\\s+" + HELP + "$", "iu")
 function ownWords() {
   const rows = history.flatMap((h) => h.items.filter((it) => it.tag !== "START" && it.tag !== "INPUT").map((it) => normText(it.text).normalize("NFC")))
     .sort((a, b) => b.length - a.length) // the longest match wins; a starter and an INPUT row are the user's own words
-  return recentUser.flatMap((t) => t.split("\n")).map((line) => {
+  return recentUser.map((t) => t.split("\n").map((line) => {
     const text = normText(line.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, "")).normalize("NFC")
     // What the user typed around a row is theirs. A few words inside a sentence of theirs are no sent row.
-    const row = rows.find((r) => text.startsWith(r) || (r.length >= 20 && text.includes(r)))
+    // "Đừng <row>" is a ban of that very row.
+    const row = rows.find((r) => text.startsWith(r) || (r.length >= 20 && text.includes(r) && !ENDS_IN_CUE.test(text.slice(0, text.indexOf(r)))))
     return (row ? text.replace(row, () => " ") : text).replace(NO_BAN, " ")
-  }).join("\n")
+  }).join("\n")).join("\n\n") // no cue reaches from one prompt into the next
 }
 
 function rememberUserText(text) {
@@ -1820,7 +1837,8 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     keep("missing", await dropMissingPaths($, items))
     if (epoch !== mine) return null // grounding is asynchronous too; forget/new prompts still invalidate it
     keep("checked", dropAlreadyChecked(items, turnChecks))
-    keep("forbidden", dropForbidden(items, forbiddenVerbs(ownWords())))
+    const own = ownWords()
+    keep("forbidden", dropForbidden(items, forbiddenVerbs(own), forbiddenVerbs(own, true)))
     // An open step passed this check when it was new, with the files of that turn, which this turn no longer knows.
     keep("offTopic", items.filter((it) => steps.includes(it) || dropOffTopic([it], latest, turnChecks).length))
     keep("unknown", dropUnknownCommands(items, known))
@@ -1839,6 +1857,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     if (why && isAsk) {
       const reply = { text: why === "filtered" ? whyLine().trim() : L().nowSilent }
       noMenu = before
+      await redraw($)
       return reply
     }
     // A model that saw the open rows and wrote none that hold up replaces them; /fu now did not show them to it.

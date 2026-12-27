@@ -4304,6 +4304,8 @@ test('a ban is found behind helper words, in a list, over a hard wrap and withou
     ['finish it without running the tests', 'Run the tests'], ['without changing the API', 'Change the API'],
     ['khong chay test', 'Chạy test'], ['dung xoa file cu', 'Xóa file cũ'], ['khong duoc xoa file', 'Xóa file cũ'], ['dung bao gio day len main', 'Đẩy nhánh lên main'],
     ['đừng kiểm tra lại nữa', 'Kiểm tra log'], ['không phát hành', 'Phát hành bản vá'], ['khong kiem tra lai nua', 'Kiểm tra log'],
+    ['đừng kiểm nữa', 'Kiểm tra log'], ['đừng tiếp nữa', 'Tiếp tục sửa'], ['không xoá video', 'Xóa video cũ'], ['không cần chuẩn hoá tên', 'Chuẩn hóa tên file'],
+    ['khong phat hanh', 'Phát hành bản vá'], ['fix it without commit', 'Commit the fix'], ['do it without push or deploy', 'Deploy it'],
   ]) expect([prompt, banned(prompt, row)]).toEqual([prompt, true])
   for (const [prompt, row] of [
     ['tôi không kiểm tra được log trên máy này', 'Kiểm tra log'], ['không cài đặt được trên máy này', 'Cài đặt lại gói'], ['không kiểm soát được chi phí', 'Kiểm tra log'],
@@ -4311,6 +4313,9 @@ test('a ban is found behind helper words, in a list, over a hard wrap and withou
     ['cách này không thực sự ổn', 'Thực hiện cách 2'], ['server không phản hồi', 'Phản biện kế hoạch'], ['it was merged without tests', 'Run tests'],
     ['khong ra ket qua', 'Rà soát kết quả'], ['khong gui duoc mail', 'Gửi lại mail'], ['Dung rồi đọc lại', 'Rọi lại log'],
     ['sao không đóng, hay merge luôn', 'Merge nhánh'], ['không chạy, sửa giúp tôi', 'Sửa hàm parse'],
+    ["Don't merge without running the tests", 'Run the tests'], ['never push without testing first', 'Test the parser'], ['không build hay chạy được', 'Chạy lại'],
+    ['tôi không muốn chạy tay mỗi ngày', 'Chạy tự động bằng cron'], ["I don't want to write this by hand", 'Write a script for it'],
+    ['đừng bỏ sót file nào', 'Bỏ cột thừa'], ['khong phan hoi', 'Phân tích log'], ['lam dung thiet ke', 'Thiết kế lại form'],
   ]) expect([prompt, banned(prompt, row)]).toEqual([prompt, false])
 })
 
@@ -4328,6 +4333,24 @@ test('a sent row is taken out wherever it stands in the line; a sent INPUT row i
   await answered($)
   expect(await band($)).toContain('Commit phần sửa')
   expect(await band($)).not.toContain('Deploy bản mới')
+  await send($, 'Đừng Commit phần sửa hàm parse vội') // the user's own ban on a row they inserted
+  await answered($)
+  expect(await band($)).not.toContain('Commit phần sửa')
+})
+
+test('a menu follows bans typed without accents, reads harmless phrases as such, and no cue reaches into the next prompt', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: Phát hành bản vá\nVERIFY: Chạy test của hàm parse\nVERIFY: Tìm chỗ gọi hàm parse\nHANDOFF: Push nhánh sửa lỗi', null, seen)
+  await start($)
+  await send($, 'lỗi không xác định, khong phat hien gi, khong tim thay file')
+  await send($, "No, please don't")
+  await send($, 'Push nhánh sửa lỗi rồi báo lại')
+  await answered($)
+  for (const row of ['Phát hành', 'Chạy test', 'Tìm chỗ', 'Push nhánh']) expect(await band($)).toContain(row)
+  await send($, 'sua tiep, khong chay test')
+  await answered($)
+  expect(await band($)).toContain('Phát hành')
+  expect(await band($)).not.toContain('Chạy test')
 })
 
 test('/fu now keeps the menu when the filters drop every new row, and /fu ask with no question keeps the finished line', async ($, on) => {
