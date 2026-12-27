@@ -506,7 +506,11 @@ export function forbiddenVerbs(text) {
   return [...out]
 }
 
-export function dropForbidden(items, verbs) {
+// What can follow "không" without naming an action: "không còn lỗi", "nếu không thì ...". And "không dùng công cụ" rules
+// out one thing, not every row that starts with "Dùng": the model, which reads the whole sentence, has to judge that one.
+const NO_ACTION = new Set(["còn", "thì", "khi", "và", "hoặc", "nếu", "đã", "để", "theo", "trong", "với", "sau", "rồi", "tự", "dùng", "use", "using"])
+export function dropForbidden(items, forbidden) {
+  const verbs = forbidden.filter((v) => !NO_ACTION.has(v))
   if (!verbs.length) return items
   return items.filter((item) => {
     const first = String(item.text).toLowerCase().normalize("NFC").split(/[^\p{L}]+/u).filter(Boolean).slice(0, 2)
@@ -839,7 +843,7 @@ let enabled = true
 // Rows kept with /fu then: they lead the band after each finished answer until sent, dismissed or dropped (/fu then off).
 let held = []
 // "Hide" folds the band into one dim line instead of throwing the menu away, so a mis-click is undoable
-// (click the line or /fu show). A new turn replaces the menu anyway, so `collapsed` never outlives it.
+// (click the line or /fu show). It lasts until there is something new to see: a new menu, or a new row in this one.
 let collapsed = false
 // Whether the user collapsed the whole band (Ctrl+X Ctrl+A), as last reported by `e.props.isCollapsed` in ui.render.
 let bandCollapsed = false
@@ -881,6 +885,8 @@ let autoTurn = false // the next turn was started by a notification or another n
 let lastAnswer = ""
 // A /clear or /resume swaps the conversation inside the process, without a session.start: the id that just ended.
 let endedSid = ""
+// A /branch copies the conversation under a new id: the id whose record the copy starts from, until it was read.
+let branchedFrom = ""
 // Why the last finished turn has no menu: a key of STRINGS[lang].why, with the counts of the filters that emptied it.
 let noMenu = null
 // Prompts the user typed while a turn was running that have not entered it: each will start a turn of its own.
@@ -1099,9 +1105,11 @@ async function load($) {
       return
     }
     sid = id
-    const saved = await $.store.get("band:" + sid)
+    const own = await $.store.get("band:" + sid)
+    const saved = own || !branchedFrom ? own : await $.store.get("band:" + branchedFrom)
     if (epoch !== mine) return readAgain($, run)
     loaded = true
+    branchedFrom = ""
     if (!saved || typeof saved !== "object") return await openWithStarters($, mine)
     if (Array.isArray(saved.recentUser)) {
       const since = recentUser // typed while the record could not be read
@@ -1135,6 +1143,7 @@ async function load($) {
       }
     }
     if (!last.length) await openWithStarters($, mine)
+    if (!own) persist($) // the copy keeps a record of its own from here on
   } catch (err) {
     if (loaded || run !== loads) return // what failed came after the read: go on with what was restored
     firstLoad = null // the next hook tries again
@@ -1174,7 +1183,8 @@ function releaseSent(submitted) {
 
 // Move the current menu into the history before it is replaced. `submitted` is the text of the prompt just sent (if
 // any): a used row counts as "sent" only when its opening words are in that prompt, otherwise it was only "inserted".
-function archiveCurrent(submitted) {
+// Rows that `stays` accepts are in the menu that takes over: they are archived once they leave the band.
+function archiveCurrent(submitted, stays = () => false) {
   if (!last.length) return
   const norm = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim()
   const sub = norm(submitted)
@@ -1182,7 +1192,7 @@ function archiveCurrent(submitted) {
     tag: it.tag,
     text: it.text,
     state: !counted.has(i) ? "unused" : (sub && sub.includes(norm(it.text).slice(0, 40)) ? "sent" : "inserted"),
-  })).filter((it, i) => it.state !== "unused" || !(last[i].held || last[i].tag === "START")) // still kept, or always there
+  })).filter((it, i) => !stays(last[i]) && (it.state !== "unused" || !(last[i].held || last[i].tag === "START"))) // still kept, or always there
   if (!items.length) return
   history.push({ at: Date.now(), items })
   while (history.length > MAX_HISTORY) history.shift()
@@ -1388,9 +1398,17 @@ export function isWholeMenu(menu, submitted) {
   return menu.length > 0 && menu.every((it) => it.tag !== "START" && it.tag !== "ASK" && text.includes(normText(it.text)))
 }
 
-function roundsHint(n) {
+function roundsHint(n, hasOpen) {
   if (n < 2) return ""
-  return "\nThe user has sent your last " + n + " menus whole, one after another. A line now has to name something the last answer left failed, unfinished or unproven; do not ask to check again what it already checked, nor for extra polish. Otherwise answer DONE."
+  return "\nThe user has sent your last " + n + " menus whole, one after another. A line now has to name something the last answer left failed, unfinished or unproven; do not ask to check again what it already checked, nor for extra polish." + (hasOpen ? "" : " Otherwise answer DONE.") // openHint says when, with rows still open
+}
+
+// A turn that a notification started leaves the menu on screen. The model has to know its rows: asked blindly it wrote
+// the same menu again in other words after every notification, or answered NONE, which threw away rows still open.
+function openHint(open) {
+  if (!open.length) return ""
+  return "\nStill on the user's screen from your previous menu, not answered yet: " + open.map((it) => JSON.stringify(it.text)).join("; ")
+    + ". Your lines replace that menu: repeat word for word each of these that is still open, leave out what is done or no longer fits, and add only what is new. A limit on the number of lines still holds: a new step that matters more takes the place of the least important old one. Answer NONE to leave that menu as it is, DONE when nothing of it is left to do."
 }
 
 // Append `parts` to whatever is already in the input box (one per line) instead of replacing it.
@@ -1572,8 +1590,10 @@ function track(work) {
 
 // One menu for `answer`: ask the model, filter its lines, then show and store the result. Used after a finished turn
 // and by /fu now. Null when there is nothing to show or say; { text } for a notice or the debug line.
-// `isAsk` (/fu ask) asks for questions about the answer instead of next steps.
-async function makeMenu($, answer, mine, debug, isAsk = false) {
+// `isAsk` (/fu ask) asks for questions about the answer instead of next steps. `open` holds the rows that a
+// notification turn left on screen; null after a typed prompt, and for /fu now and /fu ask, which are there to get
+// different ones.
+async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
   noMenu = null
   if (recentUser.some((t) => t.includes(INCOMPLETE_CONTEXT))) {
     noMenu = { why: "context" }
@@ -1591,8 +1611,9 @@ async function makeMenu($, answer, mine, debug, isAsk = false) {
   // The session's skills and slash commands: describe the relevant ones to the model, check every /name afterwards.
   const known = commands ? knownCommandNames(commands) : null
   const skills = commands && !isAsk ? pickSkills(commands, latest + "\n" + answer.slice(-1500)) : ""
-  const kept = held.length ? "\nAlready on the menu, never output these again, reworded or not: " + held.map((it) => JSON.stringify(it.text)).join("; ") : ""
-  const rules = (isAsk ? ASK_RULES : RULES + tuningHint(tuning) + roundsHint(rounds)) + anchor + skillsHint(skills) + steeringHint(style, avoid) + kept
+  const kept = held.length ? "\nAlready on the menu, never output these again, reworded or not: " + held.map((it) => JSON.stringify(it.text)).join("; ") + ". They take up room: output at most " + (MAX_ITEMS - held.length) + " lines." : ""
+  const steps = (open || []).filter((it) => it.tag !== "ASK")
+  const rules = (isAsk ? ASK_RULES : RULES + tuningHint(tuning) + roundsHint(rounds, steps.length > 0)) + anchor + skillsHint(skills) + steeringHint(style, avoid) + kept + openHint(steps)
   if (debug === "1") { try { $.ui.log("followup-suggest: command.list=" + (commands ? commands.length : "unreadable") + " described=" + (skills ? skills.split(String.fromCharCode(10)).length : 0)) } catch (err) { /* debug aid only */ } }
 
   let source = "fork"
@@ -1649,7 +1670,8 @@ async function makeMenu($, answer, mine, debug, isAsk = false) {
 
     // Enforce the adjustments locally too (the model may ignore a hint), then ground the verify rows in real paths.
     const parsed = isAsk ? parsePrompts(text).map((it) => ({ ...it, tag: "ASK" })) : parsePrompts(text)
-    let items = parsed
+    // A step that is repeated is the same row: it keeps its tag and label, whatever the model wrote around it this time.
+    let items = parsed.map((it) => steps.find((old) => last.includes(old) && normText(old.text) === normText(it.text)) || it)
     const dropped = [] // how many rows each filter removed, for /fu stats
     const keep = (filter, kept) => {
       if (kept.length < items.length) dropped.push(["dropped", filter, items.length - kept.length])
@@ -1660,26 +1682,37 @@ async function makeMenu($, answer, mine, debug, isAsk = false) {
     if (epoch !== mine) return null // grounding is asynchronous too; forget/new prompts still invalidate it
     keep("checked", dropAlreadyChecked(items, turnChecks))
     keep("forbidden", dropForbidden(items, forbiddenVerbs(recentUser.join("\n"))))
-    keep("offTopic", dropOffTopic(items, latest, turnChecks))
+    // An open step passed this check when it was new, with the files of that turn, which this turn no longer knows.
+    keep("offTopic", items.filter((it) => steps.includes(it) || dropOffTopic([it], latest, turnChecks).length))
     keep("unknown", dropUnknownCommands(items, known))
-    keep("avoided", dropAvoided(items, avoid))
+    keep("avoided", dropAvoided(items, await loadAvoid($))) // read again: /fu no may have run during the call
     // A row already in the box (added from the menu this one replaces, before /fu now) shows as added, not as new.
     const draft = await draftText($)
     if (epoch !== mine) return null
     const room = Math.min(isAsk ? Number(rowLimit) || MAX_ITEMS : tuning.maxItems, MAX_ITEMS - held.length)
     const rows = items.filter((it) => !held.some((h) => normText(h.text) === normText(it.text))).slice(0, room)
     if (!rows.length) noMenu = parsed.length ? { why: "filtered", dropped } : { why: source === "fork" && DONE_LINE.test(text) ? "done" : "silent" } // Haiku saw only the final answer
-    if (!rows.length && isAsk) return null // no question to ask is no reason to take the menu on screen away
-    // A notification turn kept the previous menu on screen: it goes into the history before the new one replaces it.
-    archiveCurrent()
+    // No question to ask, or nothing to add to a menu that is still open, is no reason to take the menu on screen away.
+    if (!rows.length && isAsk) return null
+    if (!rows.length && open?.length && noMenu.why === "silent") {
+      cost.push(["silent", "n"])
+      return null
+    }
+    // A notification turn kept the previous menu on screen: what the new one does not repeat goes into the history.
+    // A repeated row was shown, and perhaps taken, before: it is not counted again.
+    const wasTaken = new Map(last.flatMap((it, i) => (it.tag === "START" ? [] : [[normText(it.text), counted.has(i)]])))
+    const fresh = rows.filter((it) => !wasTaken.has(normText(it.text)))
+    archiveCurrent("", (old) => rows.some((it) => normText(it.text) === normText(old.text)))
     last = [...held, ...rows]
-    used = new Set(last.flatMap((item, i) => (wholeInDraft(draft, item) ? [i] : [])))
-    counted = new Set(used) // a row that is in the box already was counted when it was taken
-    collapsed = false
+    // A row that was taken before may have been edited in the box since: its opening words are enough.
+    used = new Set(last.flatMap((item, i) => ((wasTaken.get(normText(item.text)) ? inDraft : wholeInDraft)(draft, item) ? [i] : [])))
+    // A row that is in the box already was counted when it was taken.
+    counted = new Set([...used, ...last.flatMap((it, i) => (wasTaken.get(normText(it.text)) ? [i] : []))])
+    collapsed = collapsed && open !== null && last.length > 0 && !fresh.length // folded away, and nothing new to see
     menuAt = Date.now()
     restored = false
-    const counts = rows.length ? rows.map((item) => ["shown", item.tag]) : [["silent", "n"], ...(noMenu.why === "done" ? [["silent", "done"]] : [])]
-    for (const item of rows) if (item.text.startsWith("/")) counts.push(["slash", "shown"])
+    const counts = rows.length ? fresh.map((item) => ["shown", item.tag]) : [["silent", "n"], ...(noMenu.why === "done" ? [["silent", "done"]] : [])]
+    for (const item of fresh) if (item.text.startsWith("/")) counts.push(["slash", "shown"])
     if (skills) counts.push(["slash", "offered"]) // turns in which at least one skill was described to the model
     const spent = cost
     cost = []
@@ -1687,7 +1720,8 @@ async function makeMenu($, answer, mine, debug, isAsk = false) {
     persist($)
     await redraw($)
     // A collapsed band hides the menu: say it is there. The state is the one the last render reported.
-    if (last.length && bandCollapsed) { try { await $.ui.toast(L().toastCollapsed(last.length)) } catch (err) { /* only a courtesy */ } }
+    const news = open ? fresh.length : last.length
+    if (news && bandCollapsed) { try { await $.ui.toast(L().toastCollapsed(news)) } catch (err) { /* only a courtesy */ } }
     // Debug aid: with FOLLOWUP_SUGGEST_DEBUG=1 the raw menu is also printed under the answer (useful in claude -p).
     if (debug === "1") return { text: "[debug] via " + source + " raw=" + JSON.stringify(String(text).slice(0, 700)) + " parsed=" + parsed.length + " dropped=" + (dropped.map(([, filter, n]) => filter + ":" + n).join(",") || "none") + " skills=" + (skills ? skills.split("\n").length : 0) + " final=" + last.length + " call_ms=" + callMs + " usage=" + JSON.stringify(usage ?? null) }
     return null
@@ -2025,7 +2059,12 @@ export function register(on, options) {
   // The conversation that takes over has its id now: draw its band, which nothing else asks for before the first prompt.
   on("classic.SessionStart", async ($, e, next) => {
     if (e.source === "resume") endedSid = "" // it may be the same conversation again
-    if (e.source === "clear" || e.source === "resume") await redraw($)
+    branchedFrom = e.source === "fork" ? endedSid : "" // no ended id in a process that was started as a fork
+    if (branchedFrom) { // a render may have come first and loaded the copy as an empty conversation
+      firstLoad = null
+      loaded = false
+    }
+    if (["clear", "resume", "fork"].includes(e.source)) await redraw($)
     return next(e)
   })
 
@@ -2185,6 +2224,7 @@ export function register(on, options) {
     const mine = epoch // before any await: whatever the user does from here on makes this menu stale
     await ensureLoaded($)
     if (epoch !== mine || !enabled) return next(e)
+    const wasUp = last.length > 0
     await showHeld($)
     if (epoch !== mine) return next(e)
 
@@ -2230,7 +2270,8 @@ export function register(on, options) {
       return debug === "1" ? { text: "[debug] skipped=queued (a prompt typed during the turn is waiting)" } : next(e)
     }
 
-    const r = await track(makeMenu($, answer, mine, debug))
+    const open = wasUp ? last.filter((it) => !it.held && it.tag !== "START") : null
+    const r = await track(makeMenu($, answer, mine, debug, false, open))
     if (debug === "1") await Promise.all([statsWrites, stateWrites]) // a claude -p run can end with this turn
     return r || next(e)
   })

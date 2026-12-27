@@ -19,9 +19,9 @@ type Seen = {
 }
 
 // Stubs answer in Claude Code's place, in the shape the test kit asks for per event.
-// forkText: text the session-model fork returns, or null = the fork cannot answer.
+// forkText: text the session-model fork returns, or null = the fork cannot answer. A list: one text per call, the last repeats.
 // haikuText: text the Haiku fallback returns, or null = it cannot answer either.
-function stubs(on: any, forkText: string | null, haikuText: string | null, seen: Seen) {
+function stubs(on: any, forkText: string | string[] | null, haikuText: string | null, seen: Seen) {
   on('session.start', (_api: unknown, e: unknown) => e)
   on('turn.complete', () => ({ text: '' }))
   on('ui.invalidate', () => { seen.draws = (seen.draws ?? 0) + 1; return { value: undefined } })
@@ -85,10 +85,11 @@ function stubs(on: any, forkText: string | null, haikuText: string | null, seen:
     if (seen.forkGate) await seen.forkGate
     if (seen.forkThrows) throw new Error('unknown method model.fork')
     seen.forkPrompt = e.prompt
+    const text = Array.isArray(forkText) ? forkText[Math.min(seen.forkCalls, forkText.length - 1)] : forkText
     seen.forkCalls += 1
-    return forkText === null
+    return text === null
       ? { value: { isAnswered: false, reason: 'nothing-to-fork' } }
-      : { value: { isAnswered: true, text: forkText, ...(seen.noUsage ? {} : { usage: { input_tokens: 10, output_tokens: 120, cache_read_input_tokens: 9800, cache_creation_input_tokens: 190 } }) } }
+      : { value: { isAnswered: true, text, ...(seen.noUsage ? {} : { usage: { input_tokens: 10, output_tokens: 120, cache_read_input_tokens: 9800, cache_creation_input_tokens: 190 } }) } }
   })
   on('model.complete', async (_api: unknown, e: { system: string }) => {
     seen.fallbackSystem = e.system
@@ -115,6 +116,7 @@ function stubs(on: any, forkText: string | null, haikuText: string | null, seen:
 
 const ANSWER = 'Đã sửa xong hàm parse và cập nhật file cấu hình theo yêu cầu, chưa chạy test nào cả.'
 const THREE = 'VERIFY: Chạy lại toàn bộ test của thay đổi này\nNEXT: Xem diff của file cấu hình\nHANDOFF: Chuẩn bị mô tả PR cho nhánh hiện tại'
+const OTHER = 'VERIFY: Đọc lại file cấu hình vừa ghi\nNEXT: Mở PR nháp cho nhánh hiện tại'
 // The older tests assert the Vietnamese UI, so they pin it; the i18n tests start from an empty store (English default).
 const DO_ALL = 'Làm hết các việc sau theo thứ tự. Việc nào đã thừa thì nói rõ rồi làm việc kế tiếp. Cuối cùng báo việc nào đã xong, việc nào còn lại.\n'
 const fresh = (): Seen => ({ forkCalls: 0, haikuCalls: 0, draft: '', fills: [], store: { lang: 'vi' } })
@@ -332,14 +334,16 @@ test('without props the band is exactly as before: nothing is cut, nothing is dr
 test('a new menu raises a toast only while the user has collapsed the band', async ($, on) => {
   const seen = fresh()
   const toasts: string[] = (seen.toasts = [])
-  stubs(on, THREE, null, seen)
+  stubs(on, [THREE, OTHER], null, seen)
   await start($)
   await bandAt($, { isCollapsed: false })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   expect(toasts).toEqual([])
   await bandAt($, { isCollapsed: true })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
-  expect(toasts).toEqual(['3 gợi ý mới (khung gợi ý đang thu gọn)'])
+  expect(toasts).toEqual(['2 gợi ý mới (khung gợi ý đang thu gọn)'])
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(toasts.length).toBe(1) // the same menu again is not news
 })
 
 test('/fu 2 adds that prompt and the band stays, marked as used', async ($, on) => {
@@ -1098,6 +1102,14 @@ test('dropForbidden removes a suggestion that starts with a forbidden action onl
   expect(dropForbidden(items, []).length).toBe(2)
 })
 
+test('dropForbidden keeps rows that only share a joining word, or "use", with what the user ruled out', () => {
+  const rows = ['Dùng Decimal cho parse_price', 'Khi CI xanh thì gộp PR', 'Use Decimal in parse_price'].map((text) => ({ tag: 'NEXT', text }))
+  const banned = forbiddenVerbs('Không dùng công cụ. Do not use tools. Không khi nào push. Nếu không thì thôi, đừng chạy test.')
+  expect(banned).toContain('chạy')
+  expect(dropForbidden(rows, banned)).toEqual(rows)
+  expect(dropForbidden([{ tag: 'VERIFY', text: 'Chạy test' }], banned)).toEqual([])
+})
+
 test('the band never offers an action the user just forbade', async ($, on) => {
   const seen = fresh()
   const menu = ['VERIFY: Chạy file C:/a/demo.py và cho biết dòng nó in ra.', 'VERIFY: Đọc lại file C:/a/demo.py để xác nhận nội dung, không chạy nó.'].join('\n')
@@ -1640,7 +1652,7 @@ test('i18n: a one-row menu that is in the input box reads as one suggestion in E
 
 test('a notification turn keeps the band on screen; a menu it writes moves the old one into the history', async ($, on) => {
   const seen = fresh()
-  stubs(on, THREE, null, seen)
+  stubs(on, [THREE, OTHER], null, seen)
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   await $.prompt.submit({ text: 'Background command "build" completed (exit code 0)', isMeta: true, origin: { kind: 'task-notification' } })
@@ -1653,6 +1665,237 @@ test('a notification turn keeps the band on screen; a menu it writes moves the o
   expect(r?.text ?? '').not.toContain('chưa có gợi ý nào')
   b = await band($)
   expect(b).toContain('gửi 0/3')
+})
+
+const notified = async ($: any) => {
+  await $.prompt.submit({ text: 'Background command "build" completed (exit code 0)', isMeta: true, origin: { kind: 'task-notification' } })
+  await $.turn.start({ turnId: 't-note' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+}
+const historyOf = (seen: Seen) => ((seen.store['band:test-session'] as any).history as any[]).map((h) => h.items.map((it: any) => it.text + ' ' + it.state))
+
+test('a menu that a notification turn repeats is counted once, and only the rows that left go into the history', async ($, on) => {
+  const seen = fresh()
+  stubs(on, [THREE, THREE, 'NEXT: Xem diff của file cấu hình\nNEXT: Mở PR nháp cho nhánh hiện tại'], null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(seen.forkPrompt).not.toContain('Still on the user')
+  await notified($)
+  await allSaved($)
+  expect(seen.forkCalls).toBe(2)
+  expect(seen.forkPrompt).toContain('not answered yet: "Chạy lại toàn bộ test của thay đổi này"; "Xem diff của file cấu hình"; "Chuẩn bị mô tả PR cho nhánh hiện tại"')
+  expect(historyOf(seen)).toEqual([])
+  expect((seen.store['stats'] as any).shown).toEqual({ VERIFY: 1, NEXT: 1, HANDOFF: 1 })
+  await notified($)
+  await allSaved($)
+  expect(historyOf(seen)).toEqual([['Chạy lại toàn bộ test của thay đổi này unused', 'Chuẩn bị mô tả PR cho nhánh hiện tại unused']])
+  expect((seen.store['stats'] as any).shown).toEqual({ VERIFY: 1, NEXT: 2, HANDOFF: 1 })
+  expect(await band($)).toContain('Mở PR nháp cho nhánh hiện tại')
+})
+
+test('a notification turn with nothing to add leaves the menu, and one that says DONE clears it', async ($, on) => {
+  const seen = fresh()
+  stubs(on, [THREE, 'NONE', 'DONE'], null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await notified($)
+  expect(await band($)).toContain('Chạy lại toàn bộ test')
+  await notified($)
+  expect(await band($)).not.toContain('Chạy lại toàn bộ test')
+  expect(await band($)).toContain('✓ Đã xong')
+})
+
+test('a taken row that a notification turn repeats stays taken, also after its text left the box', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: '1' })
+  seen.draft = ''
+  await notified($)
+  await $.command.run({ command: 'fu', args: '1' })
+  await allSaved($)
+  expect((seen.store['stats'] as any).used).toEqual({ VERIFY: 1 })
+  await $.prompt.submit({ text: 'việc khác' })
+  await allSaved($)
+  expect(historyOf(seen)).toEqual([['Chạy lại toàn bộ test của thay đổi này inserted', 'Xem diff của file cấu hình unused', 'Chuẩn bị mô tả PR cho nhánh hiện tại unused']])
+})
+
+test('a hidden band stays hidden when a notification turn brings no new row, and opens for a new one', async ($, on) => {
+  const seen = fresh()
+  stubs(on, [THREE, THREE, 'NEXT: Mở PR nháp cho nhánh hiện tại'], null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: 'hide' })
+  await notified($)
+  expect(seen.forkCalls).toBe(2)
+  expect(await band($)).not.toContain('Chạy lại toàn bộ test')
+  await notified($)
+  expect(await band($)).toContain('Mở PR nháp cho nhánh hiện tại')
+})
+
+test('an open row that names a file only the earlier turn read survives a notification turn', async ($, on) => {
+  const seen = fresh()
+  const row = 'NEXT: Sửa hàm đọc phiên trong C:/app/src/parser.ts'
+  stubs(on, [row, row], null, seen)
+  await start($)
+  await $.prompt.submit({ text: 'Vì sao đăng nhập lỗi?', origin: { kind: 'composer' } })
+  await $.turn.start({ turnId: 't-1' })
+  await $.tool.call({ tool: 'Read', file_path: 'C:/app/src/parser.ts' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await band($)).toContain('parser.ts')
+  await notified($)
+  expect(seen.forkCalls).toBe(2)
+  expect(await band($)).toContain('parser.ts')
+})
+
+test('a row dismissed while a notification turn writes its menu does not come back', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  let go = () => {}
+  let asked = () => {}
+  seen.forkGate = new Promise<void>((r) => { go = r })
+  const isAsked = new Promise<void>((r) => { asked = r })
+  seen.forkStarted = () => asked()
+  const turn = notified($)
+  await isAsked
+  await $.command.run({ command: 'fu', args: 'no 2' })
+  go()
+  await turn
+  const b = await band($)
+  expect(b).toContain('Chạy lại toàn bộ test')
+  expect(b).not.toContain('Xem diff của file cấu hình')
+})
+
+test('a repeated row keeps its tag when the model leaves the tag out', async ($, on) => {
+  const seen = fresh()
+  stubs(on, [THREE, 'Chạy lại toàn bộ test của thay đổi này'], null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await notified($)
+  expect(await band($)).toContain('[kiểm chứng] ★ Chạy lại toàn bộ test')
+  await $.command.run({ command: 'fu', args: '1' })
+  await allSaved($)
+  expect((seen.store['stats'] as any).used).toEqual({ VERIFY: 1 })
+})
+
+test('questions from /fu ask stay when a notification turn has nothing to add, and are not offered as open steps', async ($, on) => {
+  const seen = fresh()
+  stubs(on, ['NONE', 'Vì sao chọn cách này mà không chọn cách kia?', 'NONE'], null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: 'ask' })
+  expect(await band($)).toContain('Vì sao chọn cách này')
+  await notified($)
+  expect(seen.forkCalls).toBe(3)
+  expect(seen.forkPrompt).not.toContain('Still on the user')
+  expect(await band($)).toContain('Vì sao chọn cách này')
+})
+
+test('a row edited in the input box keeps its mark when a notification turn repeats it', async ($, on) => {
+  const seen = fresh()
+  const row = 'NEXT: Cập nhật phần hướng dẫn cài đặt trong README cho bản Windows'
+  stubs(on, row, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: '1' })
+  seen.draft = seen.draft.replace('bản Windows', 'cả macOS')
+  await notified($)
+  expect(await band($)).toContain('✓ [bước tiếp]')
+  await $.command.run({ command: 'fu', args: '1' })
+  expect(seen.fills.length).toBe(1)
+})
+
+test('a collapsed band toasts only the rows a notification turn added', async ($, on) => {
+  const seen = fresh()
+  const toasts: string[] = (seen.toasts = [])
+  stubs(on, [THREE, THREE + '\n' + OTHER.split('\n')[1]], null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await bandAt($, { isCollapsed: true })
+  await notified($)
+  expect(toasts).toEqual(['1 gợi ý mới (khung gợi ý đang thu gọn)'])
+})
+
+test('a hidden band with only a kept row stays hidden when a notification turn is silent', async ($, on) => {
+  const seen = fresh()
+  stubs(on, [THREE, 'NONE'], null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: 'then 3' })
+  await $.prompt.submit({ text: 'việc khác' })
+  await $.turn.start({ turnId: 't-2' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(await band($)).toContain('Chuẩn bị mô tả PR')
+  await $.command.run({ command: 'fu', args: 'hide' })
+  await notified($)
+  expect(seen.forkCalls).toBe(3)
+  expect(await band($)).not.toContain('Chuẩn bị mô tả PR')
+})
+
+test('a kept row that was edited in the box and sent is done, also when a notification turn came in between', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'NEXT: Cập nhật phần hướng dẫn cài đặt trong README cho bản Windows', null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: 'then 1' })
+  await $.prompt.submit({ text: 'việc khác' })
+  await $.turn.start({ turnId: 't-2' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(seen.forkPrompt).toContain('output at most 4 lines')
+  await $.command.run({ command: 'fu', args: '1' })
+  seen.draft = seen.draft.replace('bản Windows', 'cả macOS')
+  await notified($)
+  expect(await band($)).toContain('✓ [bước tiếp]')
+  await $.prompt.submit({ text: seen.draft })
+  await allSaved($)
+  expect((seen.store['band:test-session'] as any).held).toEqual([])
+})
+
+test('a collapsed band says so when a kept row comes back, once', async ($, on) => {
+  const seen = fresh()
+  const toasts: string[] = (seen.toasts = [])
+  stubs(on, [THREE, 'NONE'], null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: 'then 3' })
+  await $.prompt.submit({ text: 'việc khác' })
+  await $.turn.start({ turnId: 't-2' })
+  await bandAt($, { isCollapsed: true })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(toasts).toEqual(['1 gợi ý mới (khung gợi ý đang thu gọn)'])
+  await notified($)
+  expect(toasts.length).toBe(1)
+})
+
+test('after two whole menus the model is not told to answer DONE while rows are still open', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  for (const id of ['a', 'b']) {
+    await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+    await $.prompt.submit({ text: THREE.replace(/^[A-Z]+: /gm, '') })
+    await $.turn.start({ turnId: id })
+  }
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  expect(seen.forkPrompt).toContain('Otherwise answer DONE')
+  await notified($)
+  expect(seen.forkPrompt).toContain('sent your last 2 menus whole')
+  expect(seen.forkPrompt).not.toContain('Otherwise answer DONE')
+})
+
+test('/fu now asks for a different menu: it does not tell the model to repeat the one on screen', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  await start($)
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.command.run({ command: 'fu', args: 'hide' })
+  await $.command.run({ command: 'fu', args: 'now' })
+  expect(seen.forkCalls).toBe(2)
+  expect(seen.forkPrompt).not.toContain('Still on the user')
+  expect(await band($)).toContain('Chạy lại toàn bộ test')
 })
 
 test('i18n: English replies for /fu commands and stats', async ($, on) => {
@@ -2581,7 +2824,7 @@ test('/fu now with no finished answer only explains, and a new turn forgets the 
 
 test('/fu now in automatic mode asks again for the last answer', async ($, on) => {
   const seen = fresh()
-  stubs(on, THREE, null, seen)
+  stubs(on, [THREE, THREE.split('\n')[0] + '\n' + OTHER.split('\n')[1]], null, seen)
   await start($)
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
   await $.command.run({ command: 'fu', args: '1' })
@@ -2592,8 +2835,11 @@ test('/fu now in automatic mode asks again for the last answer', async ($, on) =
   expect(b.split('"label":"✓ ').length - 1).toBe(1) // only the row still in the box carries a mark
   await allSaved($)
   const history = (seen.store['band:test-session'] as any).history
-  expect(history.length).toBe(1) // the replaced menu went into the history
-  expect(history[0].items[0].state).toBe('inserted')
+  expect(history.length).toBe(1) // what the new menu does not repeat went into the history
+  expect(history[0].items.map((it: any) => it.state)).toEqual(['unused', 'unused'])
+  await $.prompt.submit({ text: 'việc khác' })
+  await allSaved($)
+  expect((seen.store['band:test-session'] as any).history[1].items[0]).toEqual({ tag: 'VERIFY', text: 'Chạy lại toàn bộ test của thay đổi này', state: 'inserted' })
 })
 
 test('/fu forget also deletes the dismissed rows and the remembered answer', async ($, on) => {
@@ -3318,6 +3564,28 @@ test('/clear starts the next conversation without the old band, answer, prompts 
   await allSaved($)
   expect((seen.store['band:second'] as any).recentUser).toEqual(['Việc mới'])
   expect(seen.store['band:test-session']).toEqual(old) // the cleared conversation can still be resumed with its menu
+})
+
+test('/branch copies the band, history and prompts, and the original keeps its own', async ($, on) => {
+  const seen = fresh()
+  stubs(on, THREE, null, seen)
+  on('session.end', (_api: unknown, e: { sessionId: string }) => ({ sessionId: e.sessionId }))
+  on('classic.SessionStart', () => ({}))
+  await start($)
+  await $.prompt.submit({ text: 'Sửa hàm parse' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await allSaved($)
+  await $.session.end({ reason: 'resume', sessionId: 'test-session', resume: { id: 'test-session' } })
+  seen.sid = 'copy'
+  await band($) // a render can come before the event
+  await $.classic.SessionStart({ source: 'fork' })
+  expect(await band($)).toContain('Chạy lại toàn bộ test')
+  await allSaved($)
+  expect((seen.store['band:copy'] as any).recentUser).toEqual(['Sửa hàm parse'])
+  await $.prompt.submit({ text: 'việc khác' })
+  await allSaved($)
+  expect((seen.store['band:copy'] as any).last).toEqual([])
+  expect((seen.store['band:test-session'] as any).last.length).toBe(3)
 })
 
 test('/resume inside the process loads the band of the conversation it opens', async ($, on) => {
