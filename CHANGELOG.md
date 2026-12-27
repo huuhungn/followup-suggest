@@ -2,6 +2,21 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.7.0 (2026-12-27)
+
+- `/fu lead <text>`: your own line above the rows that Insert all (`0`) puts in the box, instead of the built-in one. In the
+  author's own record one such line opened a prompt in 24 of 101 sessions and another in 17, nearly always in the middle
+  of a conversation with the menu's rows below it, typed or pasted each time. With a line set, a menu of one row has
+  Insert all too.
+- When the same first line opened a prompt in at least 3 of your last 30 sessions, one toast says so, once, and
+  `/fu lead mine` takes it. Nothing is used unasked.
+- Fixed: a limit inside a suggested row you sent ("Review the diff, do not commit") counted as your own ban, so for the next
+  prompts every row starting with that action was dropped.
+- Fixed: when `/fu now` found nothing to suggest, the menu on screen was thrown away. So were starters after a turn that a
+  notification started.
+- Fixed: `/fu lang` did not reach sessions that were already open.
+- Fixed: a `/goal` sent while a turn was running paid for a menu that its own turn cleared at once.
+
 ## 2.6.1 (2026-12-27)
 
 - Fixed: a turn started by a notification wrote the menu that was still on screen again, in slightly other words. In the

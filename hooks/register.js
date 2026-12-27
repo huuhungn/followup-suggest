@@ -52,6 +52,10 @@ const MAX_ITEMS = 5
 const FORK_TIMEOUT_MS = 60000
 const MAX_STYLE_CHARS = 300
 const GOAL_TURNS = 8 // stated in the /goal itself; Claude Code only pauses one, still active, after 9 failed checks in a row
+const MAX_LEAD_CHARS = 500
+const MIN_LEAD_CHARS = 20 // a shorter first line ("Continue", "Thanks") opens nothing
+const LEAD_SESSIONS = 30 // the latest ones: habits change
+const MIN_LEAD_SESSIONS = 3
 const MAX_AVOID = 10 // dismissed rows the model is told to avoid; each one rides along in every later model call
 const MAX_STARTERS = MAX_ITEMS // each needs a digit key
 const MAX_HELD = MAX_ITEMS - 1 // a new menu always has room for one row of its own
@@ -78,7 +82,7 @@ export const STRINGS = {
     goalAll: (n) => "  ⟳ Keep going until all " + n + " are finished (/goal, up to " + GOAL_TURNS + " turns)",
     goalBusy: "/goal has to start the input box: send or clear what is in it first",
     goalNone: "there is no menu of two or more steps to turn into a /goal",
-    insertAll: (n) => "  ⏎ Insert all " + n + " (one job, done in order)",
+    insertAll: (n, isLed) => isLed ? "  ⏎ Insert " + (n === 1 ? "it" : "all " + n) + " under your opening line (/fu lead)" : "  ⏎ Insert all " + n + " (one job, done in order)",
     insertRest: (n) => "  ⏎ Insert the " + n + " remaining (one job, done in order)",
     insertedAll: (n) => "  ✓ All " + n + " inserted — review the input box, then Enter",
     hide: "  ✕ Hide · /fu no 2 drops a row · /fu ask digs deeper · /fu off",
@@ -99,7 +103,7 @@ export const STRINGS = {
     rowsSet: (n) => "at most " + plural(n, "row", "rows") + " per menu from the next answer (/fu rows auto to undo).",
     reset: "statistics and automatic adjustments cleared.",
     noSuggestions: "no suggestions yet.",
-    usage: (n, hidden) => "use /fu 1, /fu 2 3, /fu all, /fu goal, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu limit 90, /fu off or /fu stats (" + plural(n, "suggestion", "suggestions") + " now" + (hidden ? ", hidden" : "") + ").",
+    usage: (n, hidden) => "use /fu 1, /fu 2 3, /fu all, /fu goal, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu lead, /fu limit 90, /fu off or /fu stats (" + plural(n, "suggestion", "suggestions") + " now" + (hidden ? ", hidden" : "") + ").",
     langSet: { en: "UI language: English.", vi: "UI language: Vietnamese (tiếng Việt).", auto: "UI language: automatic (follows your latest prompt)." },
     langHelp: (now) => "use /fu lang en, /fu lang vi or /fu lang auto. Now: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "shown " + shown + " suggestions, you used " + taken + " (" + pct + "%), silent in " + silent + " turns. By type (used/shown): " + byTag + ". "
@@ -134,6 +138,13 @@ export const STRINGS = {
     styleNow: (text) => "standing preference: " + text + " (/fu style off to stop).",
     styleNone: "no standing preference. Use /fu style <text>, for example: /fu style prefer checks that only read files.",
     styleOff: "standing preference removed.",
+    leadSet: (text) => "Insert all now opens with: " + text + " (/fu lead off to stop).",
+    leadNow: (text) => "Insert all opens with: " + text + " (/fu lead off to stop).",
+    leadNone: (habit) => "no opening line of your own: Insert all uses the built-in one. Use /fu lead <text> to set yours" + (habit ? ", or /fu lead mine for the one you often send: " + habit : "") + ".",
+    leadNoHabit: "no prompt of yours opens with the same line often enough yet. Use /fu lead <text>.",
+    leadLong: (max) => "that is too long for an opening line: at most " + max + " characters.",
+    leadOff: "your opening line is removed; Insert all uses the built-in one again.",
+    leadFound: (habit) => "you often start with “" + habit + "” · /fu lead mine lets key 0 put it above the rows",
     noDone: (texts) => "removed, and kept out of later menus: " + texts.join(" · ") + " (/fu no clear forgets them).",
     noFailed: "could not save that (the store is busy); the rows are still there, try again.",
     noCleared: "forgot the dismissed suggestions.",
@@ -184,7 +195,7 @@ export const STRINGS = {
     goalAll: (n) => "  ⟳ Tự làm đến khi xong cả " + n + " việc (/goal, tối đa " + GOAL_TURNS + " lượt)",
     goalBusy: "/goal phải đứng đầu ô nhập: hãy gửi hoặc xóa chữ đang có trước",
     goalNone: "chưa có menu từ hai việc trở lên để chuyển thành /goal",
-    insertAll: (n) => "  ⏎ Chèn tất cả " + n + " gợi ý (làm trọn, theo thứ tự)",
+    insertAll: (n, isLed) => isLed ? "  ⏎ Chèn " + (n === 1 ? "gợi ý này" : "tất cả " + n + " gợi ý") + " dưới câu dẫn của bạn (/fu lead)" : "  ⏎ Chèn tất cả " + n + " gợi ý (làm trọn, theo thứ tự)",
     insertRest: (n) => "  ⏎ Chèn " + n + " gợi ý còn lại (làm trọn, theo thứ tự)",
     insertedAll: (n) => "  ✓ Đã chèn tất cả " + n + " gợi ý — xem lại ô nhập rồi Enter",
     hide: "  ✕ Ẩn gợi ý · /fu no 2 bỏ dòng · /fu ask hỏi sâu · /fu off tắt",
@@ -205,7 +216,7 @@ export const STRINGS = {
     rowsSet: (n) => "mỗi lượt tối đa " + n + " dòng gợi ý, từ câu trả lời tiếp theo (/fu rows auto để trả về tự động).",
     reset: "đã xóa thống kê và mọi điều chỉnh tự động.",
     noSuggestions: "chưa có gợi ý nào.",
-    usage: (n, hidden) => "dùng /fu 1, /fu 2 3, /fu all, /fu goal, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu limit 90, /fu off hoặc /fu stats (hiện có " + n + " gợi ý" + (hidden ? ", đang ẩn" : "") + ").",
+    usage: (n, hidden) => "dùng /fu 1, /fu 2 3, /fu all, /fu goal, /fu then 1 3, /fu no 2, /fu hide, /fu show, /fu now, /fu ask, /fu lead, /fu limit 90, /fu off hoặc /fu stats (hiện có " + n + " gợi ý" + (hidden ? ", đang ẩn" : "") + ").",
     langSet: { en: "ngôn ngữ giao diện: tiếng Anh (English).", vi: "ngôn ngữ giao diện: tiếng Việt.", auto: "ngôn ngữ giao diện: tự động (theo prompt mới nhất của bạn)." },
     langHelp: (now) => "dùng /fu lang en, /fu lang vi hoặc /fu lang auto. Hiện: " + now + ".",
     stats: (shown, taken, pct, silent, byTag, slash, model, on) => "đã hiện " + shown + " gợi ý, bạn dùng " + taken + " (" + pct + "%), im lặng " + silent + " lượt. Theo loại (dùng/hiện): " + byTag + ". "
@@ -240,6 +251,13 @@ export const STRINGS = {
     styleNow: (text) => "chỉ dẫn lâu dài: " + text + " (/fu style off để bỏ).",
     styleNone: "chưa có chỉ dẫn lâu dài. Dùng /fu style <câu>, ví dụ: /fu style ưu tiên bước kiểm chứng chỉ đọc file.",
     styleOff: "đã bỏ chỉ dẫn lâu dài.",
+    leadSet: (text) => "từ giờ, chèn tất cả sẽ mở đầu bằng: " + text + " (/fu lead off để bỏ).",
+    leadNow: (text) => "chèn tất cả đang mở đầu bằng: " + text + " (/fu lead off để bỏ).",
+    leadNone: (habit) => "chưa có câu dẫn riêng: chèn tất cả dùng câu có sẵn. Dùng /fu lead <câu> để đặt" + (habit ? ", hoặc /fu lead mine để lấy câu bạn hay gửi: " + habit : "") + ".",
+    leadNoHabit: "chưa thấy câu mở đầu nào bạn gửi lặp lại đủ nhiều. Dùng /fu lead <câu>.",
+    leadLong: (max) => "câu dẫn quá dài: tối đa " + max + " ký tự.",
+    leadOff: "đã bỏ câu dẫn riêng; chèn tất cả lại dùng câu có sẵn.",
+    leadFound: (habit) => "bạn hay mở đầu bằng “" + habit + "” · gõ /fu lead mine để phím 0 tự đặt câu này trên các gợi ý",
     noDone: (texts) => "đã bỏ, và sẽ tránh ở các lượt sau: " + texts.join(" · ") + " (/fu no clear để quên danh sách này).",
     noFailed: "chưa lưu được (kho lưu đang bận); các dòng vẫn còn, bạn thử lại nhé.",
     noCleared: "đã quên các gợi ý bị bỏ.",
@@ -748,6 +766,13 @@ export function budgetUserText(text) {
   return t.slice(0, 1100) + "\n[context omitted]\n" + middle + "\n[context omitted]\n" + t.slice(-1100)
 }
 
+// The recent prompts without the rows that came from this mod's menus: "Review the diff, do not commit" limits that one
+// step, and must not ban every later commit the way the user's own words do. The model still reads the whole prompt.
+function ownWords() {
+  const rows = new Set(history.flatMap((h) => h.items.filter((it) => it.tag !== "START").map((it) => normText(it.text)))) // a starter is the user's own text
+  return recentUser.flatMap((t) => t.split("\n")).filter((line) => !rows.has(normText(line.replace(/^\d+\. /, "")))).join("\n")
+}
+
 function rememberUserText(text) {
   const t = budgetUserText(text)
   if (!t || t.startsWith("/")) return
@@ -1003,6 +1028,8 @@ function persist($) {
       if (pruned && at >= 0 && at >= index.length - MAX_STORED_SESSIONS / 2) return
       const gone = new Set([key])
       const records = await Promise.all(index.map((k) => (k === key ? null : $.store.get(k))))
+      const found = await findHabit($, records, saved.recentUser)
+      if (forgets === mine) habit = found
       for (const [i, k] of index.entries()) {
         // Read once more right before deleting: that session may have saved its first menu meanwhile.
         if (k === key || worthKeeping(records[i]) || worthKeeping(await $.store.get(k))) continue
@@ -1066,6 +1093,48 @@ function resetConversation() {
   logOpen = false
 }
 
+// The user's own first line above the rows that Insert all puts in the box (`/fu lead`, store key `lead`), instead of doAll.
+let lead = ""
+// The first line they send most often, found when the stored sessions are pruned. Offered once, never used unasked.
+let habit = ""
+let isHabitTold = false
+async function loadLang($) {
+  const setting = await $.store.get("lang")
+  return setting === "en" || setting === "vi" ? setting : "auto"
+}
+async function loadLead($) {
+  const text = await $.store.get("lead")
+  return typeof text === "string" ? cleanText(text, MAX_LEAD_CHARS) : ""
+}
+// A starter is a whole prompt, not a line to put above others.
+async function findHabit($, records, own) {
+  return habitualLead([...records.map((rec) => rec?.recentUser), own], await loadStarters($))
+}
+// `sessions`: the recent prompts of each stored session, the latest session last. "" when no line comes back often enough.
+export function habitualLead(sessions, starters = []) {
+  const count = new Map()
+  for (const prompts of sessions.slice(-LEAD_SESSIONS)) {
+    const lines = (Array.isArray(prompts) ? prompts : []).filter((t) => typeof t === "string").map((t) => cleanText(t.trim().split("\n")[0], MAX_LEAD_CHARS + 1))
+    for (const line of new Set(lines)) {
+      // Not a tagged message from another program, nor the line this mod writes itself.
+      if (line.length < MIN_LEAD_CHARS || line.length > MAX_LEAD_CHARS || starters.includes(line) || /^[[</]/.test(line)) continue
+      if (Object.values(STRINGS).some((T) => line === T.doAll || line === T.goalLead)) continue
+      count.set(line, (count.get(line) || 0) + 1)
+    }
+  }
+  const [line, n] = [...count].sort((a, b) => b[1] - a[1])[0] || ["", 0]
+  return n >= MIN_LEAD_SESSIONS ? line : ""
+}
+async function offerLead($) {
+  if (lead || !habit || isHabitTold) return
+  isHabitTold = true
+  try {
+    if (await $.store.get("leadTold")) return
+    await $.store.set("leadTold", true)
+    await $.ui.toast(L().leadFound(fit(habit, 50)))
+  } catch (err) { /* only a courtesy */ }
+}
+
 // The user's own opening prompts, shown in a conversation that has no message yet.
 const cleanStarters = (list) => Array.isArray(list) ? [...new Set(list.filter((t) => typeof t === "string").map(cleanLine).filter(Boolean))].slice(0, MAX_STARTERS) : []
 async function loadStarters($) {
@@ -1092,10 +1161,10 @@ async function load($) {
   const mine = epoch
   const run = ++loads
   try {
-    const setting = await $.store.get("lang")
-    if (setting === "en" || setting === "vi") langSetting = setting
+    langSetting = await loadLang($)
     const seenLang = await $.store.get("lastLang")
     if (seenLang === "en" || seenLang === "vi") lastLang = seenLang
+    lead = await loadLead($)
   } catch (err) { /* defaults: auto, English */ }
   try {
     const id = String(await $.session.id())
@@ -1445,7 +1514,8 @@ export async function addToDraft($, parts, surface, alone) {
 
 // Add suggestions by index. One suggestion goes in as plain text; several go in as a numbered list so Claude
 // reads them as a set of tasks to do together.
-async function addIndexes($, indexes, surface, asGoal) {
+// `isAll`: Insert all was asked for, which the user's own opening line goes with even when the menu has one row.
+async function addIndexes($, indexes, surface, asGoal, isAll) {
   // A row already in the box is skipped; a checked row whose text has left the box (cleared, edited away) goes in again.
   const menu = last
   const draft = await draftText($)
@@ -1455,7 +1525,10 @@ async function addIndexes($, indexes, surface, asGoal) {
   if (!fresh.length) return "filled"
   const parts = fresh.length === 1 ? [last[fresh[0]].text] : fresh.map((i, n) => (n + 1) + ". " + last[i].text)
   // The whole menu goes in as one job with an end: the answer says what is left, which the next menu is written from.
-  if (fresh.length > 1 && fresh.length === last.length && canBeGoal()) parts.unshift(asGoal ? goalStart() : L().doAll)
+  // Someone who pasted their own line first does not need it, or the built-in one, again.
+  const isLed = lead && draft.includes(normText(lead))
+  if (asGoal) parts.unshift(goalStart())
+  else if (fresh.length === last.length && isWork() && (last.length > 1 || (isAll && lead)) && !isLed) parts.unshift(lead || L().doAll)
   const outcome = await addToDraft($, parts, surface, asGoal)
   if (outcome === "refused" || outcome === "no-box" || last !== menu) return outcome
   const counts = []
@@ -1479,14 +1552,15 @@ async function addIndexes($, indexes, surface, asGoal) {
 
 // A whole menu of steps can become one built-in /goal: Claude Code then goes on by itself until every step is accounted for.
 const goalStart = () => "/goal " + L().goalLead
-const canBeGoal = () => last.length > 1 && !last.some((it) => it.tag === "ASK" || it.tag === "START")
+const isWork = () => last.length > 0 && !last.some((it) => it.tag === "ASK" || it.tag === "START")
+const canBeGoal = () => last.length > 1 && isWork()
 
 // Rows picked by number from the keyboard: what the command answers, and whether the text went anywhere.
-async function takeRows($, picked, asGoal) {
+async function takeRows($, picked, asGoal, isAll) {
   const folded = collapsed
   collapsed = false // picking from the keyboard opens a folded band so the check marks are visible
   const texts = asGoal ? [goalStart(), ...picked.map((i, n) => (n + 1) + ". " + last[i].text)] : picked.map((i) => last[i].text)
-  const outcome = await addIndexes($, picked, undefined, asGoal)
+  const outcome = await addIndexes($, picked, undefined, asGoal, isAll)
   const isTaken = outcome === "filled" || outcome === "copied"
   if (!isTaken) collapsed = folded // nothing went in: leave the band as it was
   // The text is printed after a copy too: a command does not say which of several surfaces it was typed on.
@@ -1602,6 +1676,9 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
   // 1) the session model through a cached fork (sees the whole task); 2) Haiku over the final answer if that fails.
   const [stats, rowLimit, avoid, style, commands] = await Promise.all([
     loadStats($), loadRows($), loadAvoid($), loadStyle($), loadCommands($)])
+  // Both may have been set in another session. Unreadable = as they were.
+  try { langSetting = await loadLang($) } catch (err) { /* see above */ }
+  try { lead = await loadLead($) } catch (err) { /* see above */ }
   const tuning = computeTuning(stats, rowLimit, currentLang())
   // Anchor the menu on the user's LATEST request: leftovers from earlier turns are what made a real session drift.
   const latest = recentUser.length ? recentUser[recentUser.length - 1] : ""
@@ -1681,7 +1758,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     keep("missing", await dropMissingPaths($, items))
     if (epoch !== mine) return null // grounding is asynchronous too; forget/new prompts still invalidate it
     keep("checked", dropAlreadyChecked(items, turnChecks))
-    keep("forbidden", dropForbidden(items, forbiddenVerbs(recentUser.join("\n"))))
+    keep("forbidden", dropForbidden(items, forbiddenVerbs(ownWords())))
     // An open step passed this check when it was new, with the files of that turn, which this turn no longer knows.
     keep("offTopic", items.filter((it) => steps.includes(it) || dropOffTopic([it], latest, turnChecks).length))
     keep("unknown", dropUnknownCommands(items, known))
@@ -1694,7 +1771,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     if (!rows.length) noMenu = parsed.length ? { why: "filtered", dropped } : { why: source === "fork" && DONE_LINE.test(text) ? "done" : "silent" } // Haiku saw only the final answer
     // No question to ask, or nothing to add to a menu that is still open, is no reason to take the menu on screen away.
     if (!rows.length && isAsk) return null
-    if (!rows.length && open?.length && noMenu.why === "silent") {
+    if (!rows.length && last.some((it) => !it.held) && noMenu.why === "silent") {
       cost.push(["silent", "n"])
       return null
     }
@@ -1722,6 +1799,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     // A collapsed band hides the menu: say it is there. The state is the one the last render reported.
     const news = open ? fresh.length : last.length
     if (news && bandCollapsed) { try { await $.ui.toast(L().toastCollapsed(news)) } catch (err) { /* only a courtesy */ } }
+    if (rows.length && !isAsk) await offerLead($)
     // Debug aid: with FOLLOWUP_SUGGEST_DEBUG=1 the raw menu is also printed under the answer (useful in claude -p).
     if (debug === "1") return { text: "[debug] via " + source + " raw=" + JSON.stringify(String(text).slice(0, 700)) + " parsed=" + parsed.length + " dropped=" + (dropped.map(([, filter, n]) => filter + ":" + n).join(",") || "none") + " skills=" + (skills ? skills.split("\n").length : 0) + " final=" + last.length + " call_ms=" + callMs + " usage=" + JSON.stringify(usage ?? null) }
     return null
@@ -1736,7 +1814,7 @@ export function register(on, options) {
     lastAnswer = ""
     noMenu = null
     try {
-      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all, goal), or then 1 3 | no N | now | ask | starters | hide | show | log | off | on | manual | auto | limit | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | goal | then 1 3|off | no N|clear | now | ask | starters add text|add N|clear | hide | show | log | off | on | manual | auto | limit N|off | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget]" })
+      await $.command.register({ name: "fu", description: "Follow-up prompts: add to input box (1-5, 1 3, all, goal), or then 1 3 | no N | now | ask | lead | starters | hide | show | log | off | on | manual | auto | limit | style | stats | tune | reset | rows | lang | forget", argumentHint: "[1-5 | 1 3 | all | goal | then 1 3|off | no N|clear | now | ask | lead text|mine|off | starters add text|add N|clear | hide | show | log | off | on | manual | auto | limit N|off | style text|off | stats | tune | reset | rows N|auto | lang en|vi|auto | forget]" })
     } catch (err) {
       // A name clash must not stop the rest of session.start.
     }
@@ -1755,6 +1833,7 @@ export function register(on, options) {
       // Reserve the delete before any await. New-generation persists queue behind it;
       // older writes already in flight finish first and cannot resurrect forgotten data.
       // Only bands are removed: statistics and row/language settings are kept.
+      habit = ""
       let count = 0
       const pending = stateWrites.then(async () => {
         try {
@@ -1862,6 +1941,25 @@ export function register(on, options) {
       }
       await $.store.set("style", text)
       return { text: L().styleSet(text) }
+    }
+    if (/^(lead|câu-dẫn)(\s|$)/.test(word)) {
+      const text = cleanText(String(e.args ?? "").trim().replace(/^\S+\s*/, ""), MAX_LEAD_CHARS + 1)
+      const isMine = ["mine", "của-tôi"].includes(text.toLowerCase())
+      if (!habit && (isMine || (!text && !lead))) { // nothing was saved in this session yet, which is when it is looked for
+        try {
+          const keys = ((await $.store.get("bands")) || []).filter((k) => k !== "band:" + sid)
+          habit = await findHabit($, await Promise.all(keys.map((k) => $.store.get(k))), recentUser)
+        } catch (err) { /* unreadable: none found */ }
+      }
+      if (!text) return { text: lead ? L().leadNow(lead) : L().leadNone(habit) }
+      if (isMine && !habit) return { text: L().leadNoHabit }
+      if (text.length > MAX_LEAD_CHARS) return { text: L().leadLong(MAX_LEAD_CHARS) }
+      const isOff = ["off", "clear", "tắt", "xóa"].includes(text.toLowerCase())
+      const next = isOff ? "" : isMine ? habit : text
+      try { await (isOff ? $.store.delete("lead") : $.store.set("lead", next)) } catch (err) { return { text: L().noFailed } }
+      lead = next
+      await redraw($)
+      return { text: isOff ? L().leadOff : L().leadSet(lead) }
     }
     if (/^(no|bỏ)(\s|$)/.test(word)) {
       const arg = word.replace(/^\S+\s*/, "")
@@ -1977,7 +2075,7 @@ export function register(on, options) {
     if (word === "goal") return canBeGoal() ? (await takeRows($, last.map((_, i) => i), true)).reply : { text: L().goalNone }
     const picked = pickIndexes(e.args, last.length)
     if (!picked.length) return { text: L().usage(last.length, collapsed) }
-    return (await takeRows($, picked)).reply
+    return (await takeRows($, picked, false, /^(all|tất cả|tat ca)$/.test(word))).reply
   })
 
   // New prompt or new turn: yesterday's suggestions must not linger above the input box.
@@ -1992,9 +2090,9 @@ export function register(on, options) {
       return next(e)
     }
     autoTurn = false
-    if (!e.command && e.turnId) typedAhead += 1 // typed while a turn runs (raised at Enter in the terminal)
     // A /goal is a command to Claude Code but the user's new request to this mod, edited or typed by hand as well.
     const goal = /^\s*\/goal\s+(?!(?:clear|stop|off|reset|none|cancel)\s*$)(\S[\s\S]*)/i.exec(String(e.text || ""))
+    if ((!e.command || goal) && e.turnId) typedAhead += 1 // typed while a turn runs (raised at Enter in the terminal)
     if (!e.command || goal) moveOn() // any other slash command (/fu stats, /model ...) is not 'moving on': a pending menu stays valid
     // While the mod is off it keeps nothing of what you type.
     try { if ((!e.command || goal) && enabled) rememberUserText(goal ? goal[1] : e.text) } catch (err) { /* ignore */ }
@@ -2159,7 +2257,7 @@ export function register(on, options) {
     // "N còn lại" once some rows are used, and dim with a check mark (and a no-op press) once every row is in.
     const remaining = last.length - used.size
     const allDone = remaining <= 0
-    const all = last.length > 1
+    const all = last.length > 1 || (lead && isWork() && !allDone)
       ? [Button({
           key: "fu-all",
           hotkey: "0",
@@ -2167,10 +2265,10 @@ export function register(on, options) {
             ? T.insertedAll(last.length)
             : used.size
               ? T.insertRest(remaining)
-              : T.insertAll(last.length), cols - 3), // less the "0: " the engine draws for the hotkey
+              : T.insertAll(last.length, Boolean(lead) && isWork()), cols - 3), // less the "0: " the engine draws for the hotkey
           plain: true,
           dimColor: allDone,
-          onPress: async (press) => { await addIndexes($, last.map((_, i) => i), press?.surface) },
+          onPress: async (press) => { await addIndexes($, last.map((_, i) => i), press?.surface, false, true) },
         })]
       : []
     // Shown while the whole menu is still to be taken: a goal of half a menu would call the job finished too early.
