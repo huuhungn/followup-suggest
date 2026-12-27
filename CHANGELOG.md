@@ -13,6 +13,9 @@ All notable changes to this project. Versions before 2.0 were private builds.
   session's model says that the work is finished. An open row is no longer dropped either because it names a file that
   only the earlier turn had touched.
 - Fixed: a row dismissed with `/fu no` while the menu call was running could come straight back.
+- Fixed: in Vietnamese, "do not use tools" removed every row that started with the word for "use", such as the answer
+  "Use Decimal", and phrases like "if not, then" every row that started with the word for "when" or "then". "Do not use"
+  did the same in English. The model, which reads the whole sentence, now judges those.
 - Fixed: after `/branch` the band, history and recent prompts were empty, although the conversation goes on in the copy.
 - Fixed: such a turn unfolded a band you had hidden, and showed the toast again, when it brought no new row.
 

@@ -1102,6 +1102,14 @@ test('dropForbidden removes a suggestion that starts with a forbidden action onl
   expect(dropForbidden(items, []).length).toBe(2)
 })
 
+test('dropForbidden keeps rows that only share a joining word, or "use", with what the user ruled out', () => {
+  const rows = ['Dùng Decimal cho parse_price', 'Khi CI xanh thì gộp PR', 'Use Decimal in parse_price'].map((text) => ({ tag: 'NEXT', text }))
+  const banned = forbiddenVerbs('Không dùng công cụ. Do not use tools. Không khi nào push. Nếu không thì thôi, đừng chạy test.')
+  expect(banned).toContain('chạy')
+  expect(dropForbidden(rows, banned)).toEqual(rows)
+  expect(dropForbidden([{ tag: 'VERIFY', text: 'Chạy test' }], banned)).toEqual([])
+})
+
 test('the band never offers an action the user just forbade', async ($, on) => {
   const seen = fresh()
   const menu = ['VERIFY: Chạy file C:/a/demo.py và cho biết dòng nó in ra.', 'VERIFY: Đọc lại file C:/a/demo.py để xác nhận nội dung, không chạy nó.'].join('\n')

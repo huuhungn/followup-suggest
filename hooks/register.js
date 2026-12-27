@@ -506,7 +506,11 @@ export function forbiddenVerbs(text) {
   return [...out]
 }
 
-export function dropForbidden(items, verbs) {
+// What can follow "không" without naming an action: "không còn lỗi", "nếu không thì ...". And "không dùng công cụ" rules
+// out one thing, not every row that starts with "Dùng": the model, which reads the whole sentence, has to judge that one.
+const NO_ACTION = new Set(["còn", "thì", "khi", "và", "hoặc", "nếu", "đã", "để", "theo", "trong", "với", "sau", "rồi", "tự", "dùng", "use", "using"])
+export function dropForbidden(items, forbidden) {
+  const verbs = forbidden.filter((v) => !NO_ACTION.has(v))
   if (!verbs.length) return items
   return items.filter((item) => {
     const first = String(item.text).toLowerCase().normalize("NFC").split(/[^\p{L}]+/u).filter(Boolean).slice(0, 2)
