@@ -138,6 +138,7 @@ export const STRINGS = {
     styleNow: (text) => "standing preference: " + text + " (/fu style off to stop).",
     styleNone: "no standing preference. Use /fu style <text>, for example: /fu style prefer checks that only read files.",
     styleOff: "standing preference removed.",
+    leadAlone: (text) => "  ⏎ Insert your line: " + text,
     leadSet: (text) => "Insert all now opens with: " + text + " (/fu lead off to stop).",
     leadNow: (text) => "Insert all opens with: " + text + " (/fu lead off to stop).",
     leadNone: (habit) => "no opening line of your own: Insert all uses the built-in one. Use /fu lead <text> to set yours" + (habit ? ", or /fu lead mine for the one you often send: " + habit : "") + ".",
@@ -251,6 +252,7 @@ export const STRINGS = {
     styleNow: (text) => "chỉ dẫn lâu dài: " + text + " (/fu style off để bỏ).",
     styleNone: "chưa có chỉ dẫn lâu dài. Dùng /fu style <câu>, ví dụ: /fu style ưu tiên bước kiểm chứng chỉ đọc file.",
     styleOff: "đã bỏ chỉ dẫn lâu dài.",
+    leadAlone: (text) => "  ⏎ Chèn câu dẫn: " + text,
     leadSet: (text) => "từ giờ, chèn tất cả sẽ mở đầu bằng: " + text + " (/fu lead off để bỏ).",
     leadNow: (text) => "chèn tất cả đang mở đầu bằng: " + text + " (/fu lead off để bỏ).",
     leadNone: (habit) => "chưa có câu dẫn riêng: chèn tất cả dùng câu có sẵn. Dùng /fu lead <câu> để đặt" + (habit ? ", hoặc /fu lead mine để lấy câu bạn hay gửi: " + habit : "") + ".",
@@ -508,7 +510,8 @@ let recentUser = []
 // Each cue starts a word. "dung" is "đừng" typed without accents, but also half of "nội dung", "dung lượng" and, without
 // accents, "sử dụng", "người dùng", "xây dựng" ...: those pairs are left out.
 const DUNG = "(?<!(?<![\\p{L}\\p{M}])(?:nội|noi|sử|su|áp|ap|xây|xay|(?<!(?:mọi|moi)\\s)(?:người|nguoi)|tác|tac|tận|tan|vận|van|ứng|ung|tín|tin|hình|hinh|chân|chan|(?<!(?:thành|thanh)\\s)(?:công|cong)|thông|thong|lợi|loi)[^\\S\\n]+)dung(?!\\s+(?:lượng|luong|sai|tích|tich)(?!\\p{L}))"
-const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])(không|khong|đừng|" + DUNG + "|cấm|tránh(?!\\s+ảnh\\s+hưởng)|do\\s+not|don['’]?t|never|without)\\s+(?:được\\s+|cần\\s+|nên\\s+|hề\\s+)?(\\p{L}+)", "giu")
+// On one line: "Còn cần làm gì không" ends a prompt and forbids nothing in the next.
+const PROHIBITION = new RegExp("(?<![\\p{L}\\p{M}])(không|khong|đừng|" + DUNG + "|cấm|tránh(?!\\s+ảnh\\s+hưởng)|do\\s+not|don['’]?t|never|without)[^\\S\\n]+(?:(?:được|cần|nên|hề)[^\\S\\n]+)?(\\p{L}+)", "giu")
 // What follows "không <verb>" when it reports a failure and forbids nothing: "không gửi được", "không đăng nhập được."
 // The same line only: the next prompt often starts with "Được rồi". "không xóa file được tạo hôm qua" is a passive: a ban.
 const FAILED = /^[^\S\n]+(?:được(?!\p{L})|(?!(?:nếu|khi|mà)\s)\p{L}+[^\S\n]+được(?:[^\S\n]+(?:nữa|vào|vì|do|ạ|à))?[^\S\n]*(?:[.,;:!?\n)]|$))/iu
@@ -526,6 +529,8 @@ export function forbiddenVerbs(text) {
 
 // What can follow "không" without naming an action: "không còn lỗi", "nếu không thì ...". And "không dùng công cụ" rules
 // out one thing, not every row that starts with "Dùng": the model, which reads the whole sentence, has to judge that one.
+// Phrases that open with a word which is an action only by itself: "không phát hiện lỗi" must not ban "Phát hành".
+const NO_BAN = /(?<![\p{L}\p{M}])(?:không|đừng|do not|don['’]?t|never|without) (?:sao(?! (?:lưu|chép))|xác định|hợp lệ|hoàn toàn|đồng ý|thống nhất|phát hiện|bắt buộc|tìm thấy|bỏ sót|bỏ qua|hết|an|this|that|all|new|more|its|my|your)(?![\p{L}\p{M}])/giu
 const NO_ACTION = new Set(["còn", "thì", "khi", "và", "hoặc", "nếu", "đã", "để", "theo", "trong", "với", "sau", "rồi", "tự", "dùng", "use", "using"])
 export function dropForbidden(items, forbidden) {
   const verbs = forbidden.filter((v) => !NO_ACTION.has(v))
@@ -769,8 +774,13 @@ export function budgetUserText(text) {
 // The recent prompts without the rows that came from this mod's menus: "Review the diff, do not commit" limits that one
 // step, and must not ban every later commit the way the user's own words do. The model still reads the whole prompt.
 function ownWords() {
-  const rows = new Set(history.flatMap((h) => h.items.filter((it) => it.tag !== "START").map((it) => normText(it.text)))) // a starter is the user's own text
-  return recentUser.flatMap((t) => t.split("\n")).filter((line) => !rows.has(normText(line.replace(/^\d+\. /, "")))).join("\n")
+  const rows = history.flatMap((h) => h.items.filter((it) => it.tag !== "START").map((it) => normText(it.text).normalize("NFC")))
+    .sort((a, b) => b.length - a.length) // the longest match wins; a starter is the user's own text
+  return recentUser.flatMap((t) => t.split("\n")).map((line) => {
+    const text = normText(line.replace(/^\d+\. /, "")).normalize("NFC")
+    const row = rows.find((r) => text.startsWith(r)) // what the user typed after a row is theirs
+    return (row ? text.slice(row.length) : text).replace(NO_BAN, " ")
+  }).join("\n")
 }
 
 function rememberUserText(text) {
@@ -1116,14 +1126,26 @@ export function habitualLead(sessions, starters = []) {
   for (const prompts of sessions.slice(-LEAD_SESSIONS)) {
     const lines = (Array.isArray(prompts) ? prompts : []).filter((t) => typeof t === "string").map((t) => cleanText(t.trim().split("\n")[0], MAX_LEAD_CHARS + 1))
     for (const line of new Set(lines)) {
-      // Not a tagged message from another program, nor the line this mod writes itself.
-      if (line.length < MIN_LEAD_CHARS || line.length > MAX_LEAD_CHARS || starters.includes(line) || /^[[</]/.test(line)) continue
+      // Not a tagged message from another program, a numbered row, nor the line this mod writes itself.
+      if (line.length < MIN_LEAD_CHARS || line.length > MAX_LEAD_CHARS || starters.includes(line) || /^(?:[[</]|\d+\. )/.test(line)) continue
       if (Object.values(STRINGS).some((T) => line === T.doAll || line === T.goalLead)) continue
       count.set(line, (count.get(line) || 0) + 1)
     }
   }
   const [line, n] = [...count].sort((a, b) => b[1] - a[1])[0] || ["", 0]
   return n >= MIN_LEAD_SESSIONS ? line : ""
+}
+// An answer without a menu is when that line is sent by itself: the band then offers it alone. Not while more is coming.
+const isLeadAlone = () => Boolean(lead) && enabled && !last.length && Boolean(noMenu) && !noMenu.isBusy && !["ended", "agents", "queued"].includes(noMenu.why)
+async function addLead($, surface) {
+  if (!(await draftText($)).includes(normText(lead))) await addToDraft($, [lead], surface)
+}
+async function setNoMenu($, why) {
+  noMenu = { why, isBusy: typedAhead > 0 }
+  if (!lead) return
+  const mine = noMenu
+  if (await backgroundAgentsBusy($)) mine.isBusy = true
+  await redraw($)
 }
 async function offerLead($) {
   if (lead || !habit || isHabitTold) return
@@ -1670,7 +1692,7 @@ function track(work) {
 async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
   noMenu = null
   if (recentUser.some((t) => t.includes(INCOMPLETE_CONTEXT))) {
-    noMenu = { why: "context" }
+    await setNoMenu($, "context")
     return null
   }
   // 1) the session model through a cached fork (sees the whole task); 2) Haiku over the final answer if that fails.
@@ -1726,7 +1748,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
         }, { signal: stop.signal })
       } catch (err) {
         if (epoch !== mine) return null
-        noMenu = { why: "failed" }
+        await setNoMenu($, "failed")
         return { text: L().modelError(String((err && err.message) || err).slice(0, 120)) }
       } finally {
         calls.delete(stop)
@@ -1736,7 +1758,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
       if (r) cost.push(["calls", "haiku"])
       if (epoch !== mine) return null
       if (!r || !r.isAnswered) {
-        noMenu = { why: "failed" }
+        await setNoMenu($, "failed")
         return { text: L().modelSilent(String((r && r.reason) || L().unknownReason).slice(0, 120)) }
       }
       text = r.text
@@ -1917,11 +1939,11 @@ export function register(on, options) {
     if (/^(lang|ngôn-ngữ)(\s|$)/.test(word)) {
       const arg = word.split(/\s+/)[1] || ""
       if (arg === "auto") {
-        langSetting = "auto"
         try { await $.store.delete("lang") } catch (err) { /* nothing stored */ }
+        langSetting = "auto"
       } else if (arg === "en" || arg === "vi") {
-        langSetting = arg
         await $.store.set("lang", arg)
+        langSetting = arg
       } else {
         return { text: L().langHelp(langSetting === "auto" ? "auto (" + currentLang() + ")" : langSetting) }
       }
@@ -2071,6 +2093,10 @@ export function register(on, options) {
       if (r) return r
       return epoch !== mine || !noMenu ? {} : { text: noMenu.why === "filtered" || noMenu.why === "done" ? whyLine().trim() : L().nowSilent }
     }
+    if (isLeadAlone() && /^(all|tất cả|tat ca)$/.test(word)) {
+      await addLead($)
+      return {}
+    }
     if (!last.length) return { text: enabled ? L().noSuggestions + whyLine() : L().isOff }
     if (word === "goal") return canBeGoal() ? (await takeRows($, last.map((_, i) => i), true)).reply : { text: L().goalNone }
     const picked = pickIndexes(e.args, last.length)
@@ -2130,6 +2156,7 @@ export function register(on, options) {
     if (auto) return next(e)
     moveOn()
     noMenu = null
+    if (lead) await redraw($) // the line on its own may be up
     lastAnswer = "" // the user moved on: /fu now waits for this turn's answer
     try { await ensureLoaded($) } catch (err) { /* ignore */ }
     try { await clear($, true) } catch (err) { /* ignore */ }
@@ -2202,7 +2229,17 @@ export function register(on, options) {
     const past = historyNodes($, Text, Button, !last.length, cols)
     if (!last.length) {
       const done = noMenu?.why === "done" ? [Text({ color: "success", children: [fit(T.allDone, cols - 4)] })] : []
-      return done.length || past.length ? Box({ flexDirection: "column", children: [...done, ...past, theirs] }) : theirs
+      const alone = isLeadAlone()
+        ? [Button({
+            key: "fu-lead",
+            hotkey: "0",
+            label: fit(T.leadAlone(lead), cols - (done.length ? 3 : 7)), // less "0: ", and the "[-]" mark on the first row
+            plain: true,
+            onPress: async (press) => { await addLead($, press?.surface) },
+          })]
+        : []
+      const lines = [...done, ...alone, ...past]
+      return lines.length ? Box({ flexDirection: "column", children: [...lines, theirs] }) : theirs
     }
     if (collapsed) {
       const folded = Button({
@@ -2316,7 +2353,7 @@ export function register(on, options) {
     // Main conversation only; skip subagents and turns that did not end in an answer (interrupted, refused, API error).
     if (e.agentId) return next(e)
     if (e.isAborted || (e.reason && e.reason !== "answer")) {
-      noMenu = { why: "ended" }
+      await setNoMenu($, "ended")
       return next(e)
     }
     const mine = epoch // before any await: whatever the user does from here on makes this menu stale
@@ -2328,13 +2365,13 @@ export function register(on, options) {
 
     const answer = String(e.answer ?? "").trim()
     if (answer.length < MIN_ANSWER_CHARS) {
-      noMenu = { why: "short" }
+      await setNoMenu($, "short")
       return next(e)
     }
     lastAnswer = answer
     // Manual mode (/fu manual): no model call here; /fu now asks for this answer when the user wants a menu.
     if (await loadManual($)) {
-      noMenu = { why: "manual" }
+      await setNoMenu($, "manual")
       return next(e)
     }
 
@@ -2347,14 +2384,14 @@ export function register(on, options) {
     try { surfaces = await $.session.surfaces() } catch (err) { surfaces = [] }
     if (!surfaces.length && debug !== "1") return next(e)
     if (await backgroundAgentsBusy($)) {
-      noMenu = { why: "agents" }
+      await setNoMenu($, "agents")
       return next(e)
     }
     const full = await nearLimit($)
     if (epoch !== mine) return next(e)
     if (!full) limitTold = false
     else {
-      noMenu = { why: "limit" }
+      await setNoMenu($, "limit")
       const T = L()
       const told = limitTold
       limitTold = true
@@ -2364,7 +2401,7 @@ export function register(on, options) {
     // A prompt typed during this turn waits to start the next one: Claude Code holds it until the model call below returns,
     // and its turn clears the menu at once. Skip the call; that turn gets its own menu.
     if (typedAhead > 0) {
-      noMenu = { why: "queued" }
+      await setNoMenu($, "queued")
       return debug === "1" ? { text: "[debug] skipped=queued (a prompt typed during the turn is waiting)" } : next(e)
     }
 

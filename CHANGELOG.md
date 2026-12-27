@@ -2,6 +2,16 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.8.0 (2026-12-27)
+
+- With an opening line of your own (`/fu lead`), an answer that gets no menu offers that line by itself, on key `0` or with
+  `/fu all`. In the author's own record the line was sent alone 90 times where the band at that moment is known, and 87 of
+  those had no menu: the mod was silent just when the line was needed.
+- Fixed: a prompt that ends in the Vietnamese question word for "not" banned the action the next prompt starts with, so
+  the rows starting with that action disappeared from the following menus. So did harmless phrases such as the Vietnamese
+  for "not found", "not detected" (it shares a word with "release") or "no problem", and English "without this" or "all".
+- Fixed: a few words typed after a suggested row turned a limit inside that row into the user's own ban.
+
 ## 2.7.0 (2026-12-27)
 
 - `/fu lead <text>`: your own line above the rows that Insert all (`0`) puts in the box, instead of the built-in one. In the
