@@ -200,7 +200,8 @@ args:    /path/to/followup-suggest/mcp-app/server.mjs
 ```
 
 Optional: the environment variable `FOLLOWUPS_LEAD` is your own opening line (up to 500 characters), the counterpart of
-`/fu lead`. It opens the message when every row is ticked, unless you have already edited the message. Ctrl+Enter (Cmd+Enter) in the message box presses Send.
+`/fu lead`. It is the last row of every menu: tick it alone, with some rows or with "Select all", and it opens the
+message. Ctrl+Enter (Cmd+Enter) in the message box presses Send.
 
 - It needs an app that renders MCP Apps, and Claude Code 2.1.301 or newer. T3 Code renders them for Codex threads too.
   Do not add the server elsewhere: the agent would be told that a menu is on screen when there is none.

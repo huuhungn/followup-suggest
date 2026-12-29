@@ -21,6 +21,7 @@ const DESCRIPTION = [
   "Give every step you can already tell the request still needs, in the order to do them; put small steps that belong together in one row, and leave out a step needed only if an earlier one fails.",
   "For an open decision write one row with the option you recommend, never two rows that contradict each other.",
   "Leave out what the user ruled out or postponed, what only the user can do, anything destructive, publishing or sending they have not authorized, and unrelated work you noticed on the way.",
+  "A concrete improvement to the same work counts as a step when you saw the reason for it while working: name that reason in the row. Never invent one to fill the menu.",
   "Do not repeat the rows in your reply.",
 ].join(" ")
 
