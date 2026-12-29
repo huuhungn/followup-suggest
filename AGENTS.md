@@ -9,6 +9,8 @@ prompts and shows them as a clickable band above the input box. It never sends a
 - `hooks/hooks.json`: loads `register.js` as a hooks module.
 - `.claude-plugin/plugin.json` and `marketplace.json`: plugin and single-plugin marketplace manifests.
 - `tests/followup-suggest.test.ts`: stubbed tests (`claude-code/testing`); no live model calls.
+- `mcp-app/`: the same idea for hosts without the terminal screen (T3 Code): `server.mjs` (MCP server over stdio, no
+  dependencies), `menu.html` (the page the host shows), `server.test.mjs`. It shares no code with the mod.
 - `tsconfig.json`: extends `.claude-plugin/types/tsconfig.json`, which is gitignored (provided by the Claude Code install).
 - `README.md`, `CHANGELOG.md`, `docs/band.png`.
 
@@ -20,9 +22,10 @@ and runs, from the repo root:
 ```
 claude plugin validate .
 claude plugin test
+node --test mcp-app/server.test.mjs
 ```
 
-Both must pass. `.github/workflows/latest.yml` runs the same two on the newest Claude Code every Monday. `validate` prints one ICON_MISSING warning that is expected. No separate typecheck or lint command exists.
+All must pass. `.github/workflows/latest.yml` runs the first two on the newest Claude Code every Monday. `validate` prints one ICON_MISSING warning that is expected. No separate typecheck or lint command exists.
 Tests exercise the real hook module with stubbed model, tool and store boundaries, so they do not prove suggestion quality.
 
 ## Release rules

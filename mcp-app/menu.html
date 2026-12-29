@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Follow-ups</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 4px; background: transparent; color: var(--color-text-primary, CanvasText); font: 14px/1.5 var(--font-sans, system-ui, sans-serif); }
+  h1 { margin: 0 0 4px; font-size: 13px; font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li + li { border-top: 1px solid var(--color-border-primary, #8884); }
+  li label { display: flex; gap: 10px; align-items: flex-start; padding: 10px 4px; min-height: 44px; cursor: pointer; }
+  input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--color-text-primary, auto); }
+  .what { display: block; font-weight: 600; }
+  .text { overflow-wrap: anywhere; white-space: pre-wrap; }
+  textarea { display: block; width: 100%; margin-top: 8px; padding: 8px 10px; resize: vertical; field-sizing: content; min-height: 60px; max-height: 320px; color: inherit; background: transparent; border: 1px solid var(--color-border-secondary, #8888); border-radius: var(--border-radius-md, 8px); font: inherit; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  button { min-height: 36px; padding: 0 14px; font: inherit; font-weight: 500; color: inherit; background: transparent; border: 1px solid var(--color-border-secondary, #8888); border-radius: var(--border-radius-md, 8px); cursor: pointer; }
+  button.main { color: var(--color-text-inverse, Canvas); background: var(--color-background-inverse, CanvasText); border-color: transparent; }
+  button:disabled, button[aria-disabled="true"] { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--color-ring-primary, Highlight); outline-offset: 2px; }
+  @media (pointer: coarse) { button { min-height: 44px; } }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main id="menu" hidden>
+  <h1 id="title"></h1>
+  <ul id="rows" aria-labelledby="title"></ul>
+  <textarea id="draft" rows="4" hidden></textarea>
+  <div class="bar">
+    <button id="send" class="main" type="button" hidden></button>
+    <button id="all" type="button"></button>
+    <button id="copy" type="button" hidden></button>
+    <span id="status" role="status"></span>
+  </div>
+</main>
+<script>
+"use strict"
+const STRINGS = {
+  en: { title: "Suggested next", all: "Select all", none: "Clear", send: "Send", copy: "Copy", draft: "Message to send, you can edit it", sending: "Waiting for your confirmation…", sent: "Sent", notSent: "Not sent. ", copied: "Copied", copyFailed: "Could not copy: select the text above instead.",
+    lead: "Do these in order until all of them are finished, then report what is done and what is still open:" },
+  vi: { title: "Gợi ý tiếp theo", all: "Chọn tất cả", none: "Bỏ chọn", send: "Gửi", copy: "Sao chép", draft: "Tin sẽ gửi, sửa được", sending: "Đang chờ xác nhận…", sent: "Đã gửi", notSent: "Chưa gửi. ", copied: "Đã sao chép", copyFailed: "Không sao chép được: hãy chọn chữ ở ô trên.",
+    lead: "Làm lần lượt các việc sau cho đến khi xong hết, rồi báo lại đã làm gì và còn gì:" },
+}
+const VIETNAMESE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i
+const $ = (id) => document.getElementById(id)
+let T = STRINGS.en, rows = [], edited = false, isSending = false
+
+// One row goes as it is; several go as one numbered job.
+function compose(texts) {
+  return texts.length < 2 ? texts.join("") : [T.lead, ...texts.map((text, i) => (i + 1) + ". " + text)].join("\n")
+}
+
+let nextId = 1
+const waiting = new Map()
+const post = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
+function request(method, params) {
+  const id = nextId++
+  return new Promise((resolve, reject) => { waiting.set(id, { resolve, reject }); post({ id, method, params }) })
+}
+
+function applyContext(context) {
+  for (const [name, value] of Object.entries(context?.styles?.variables ?? {})) {
+    if (name.startsWith("--") && typeof value === "string") document.documentElement.style.setProperty(name, value)
+  }
+  if (context?.theme === "light" || context?.theme === "dark") document.documentElement.style.colorScheme = context.theme
+}
+
+// Once the user has edited the draft their wording stays: a tick only adds its line, or takes it out again.
+function pick(box, isOn) {
+  box.checked = isOn
+  if (!edited) return
+  const text = rows[box.value].text, lines = "\n" + $("draft").value
+  const line = new RegExp("\\n(\\d+\\. )?" + text.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&") + "(?=\\n|$)")
+  if (!isOn) $("draft").value = lines.replace(line, "").replace(/^\n/, "")
+  else if (!line.test(lines)) $("draft").value += "\n" + text
+}
+
+const boxes = () => [...document.querySelectorAll("#rows input")]
+function refresh() {
+  const picked = boxes().filter((box) => box.checked)
+  if (!picked.length) edited = false
+  if (!edited) $("draft").value = compose(picked.map((box) => rows[box.value].text))
+  $("draft").hidden = $("send").hidden = $("copy").hidden = !picked.length
+  $("all").hidden = rows.length < 2
+  $("all").textContent = picked.length === rows.length ? T.none : T.all
+  $("send").disabled = !$("draft").value.trim()
+  $("send").setAttribute("aria-disabled", String(isSending)) // `disabled` would drop the keyboard focus
+}
+
+function show(args) {
+  rows = (Array.isArray(args?.rows) ? args.rows : []).filter((row) => typeof row?.text === "string" && row.text.trim())
+  $("menu").hidden = !rows.length
+  if (!rows.length) return
+  const lang = VIETNAMESE.test(rows.map((row) => row.text).join(" ")) ? "vi" : "en"
+  T = STRINGS[lang]
+  document.documentElement.lang = lang
+  $("title").textContent = T.title
+  $("send").textContent = T.send
+  $("copy").textContent = T.copy
+  $("draft").setAttribute("aria-label", T.draft)
+  $("rows").replaceChildren(...rows.map((row, i) => {
+    const box = Object.assign(document.createElement("input"), { type: "checkbox", value: i })
+    box.addEventListener("change", () => { pick(box, box.checked); $("status").textContent = ""; refresh() })
+    const words = Object.assign(document.createElement("span"), { className: "text" })
+    if (typeof row.label === "string" && row.label.trim()) words.append(Object.assign(document.createElement("span"), { className: "what", textContent: row.label }))
+    words.append(row.text)
+    const label = document.createElement("label")
+    label.append(box, words)
+    const item = document.createElement("li")
+    item.append(label)
+    return item
+  }))
+  refresh()
+}
+
+$("draft").addEventListener("input", () => { edited = true; refresh() })
+$("all").addEventListener("click", () => {
+  const isOn = boxes().some((box) => !box.checked)
+  for (const box of boxes()) if (box.checked !== isOn) pick(box, isOn)
+  $("status").textContent = ""
+  refresh()
+})
+$("copy").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText($("draft").value); $("status").textContent = T.copied }
+  catch { $("status").textContent = T.copyFailed }
+})
+$("send").addEventListener("click", async () => {
+  if (isSending) return
+  isSending = true
+  $("status").textContent = T.sending
+  refresh()
+  try {
+    const result = await request("ui/message", { role: "user", content: [{ type: "text", text: $("draft").value }] })
+    if (result?.isError) throw new Error("")
+    for (const box of boxes()) box.checked = false
+    if (document.hasFocus()) boxes()[0].focus() // Send is about to be hidden
+    $("status").textContent = T.sent
+  } catch (err) { $("status").textContent = T.notSent + (err.message ?? "") }
+  isSending = false
+  refresh()
+})
+
+window.addEventListener("message", (event) => {
+  if (event.source !== parent) return
+  const m = event.data
+  if (m?.jsonrpc !== "2.0") return
+  if (m.method === undefined) {
+    const call = waiting.get(m.id)
+    waiting.delete(m.id)
+    if (m.error) call?.reject(new Error(m.error.message)); else call?.resolve(m.result)
+  }
+  else if (m.method === "ui/notifications/tool-input") show(m.params?.arguments)
+  else if (m.method === "ui/notifications/tool-result") { if (m.params?.isError) show(null) } // refused by the server
+  else if (m.method === "ui/notifications/host-context-changed") applyContext(m.params)
+  else if (m.id !== undefined) {
+    if (m.method === "ping" || m.method === "ui/resource-teardown") post({ id: m.id, result: {} })
+    else post({ id: m.id, error: { code: -32601, message: "Method not found" } })
+  }
+})
+new ResizeObserver(() => post({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.body.getBoundingClientRect().height) } })).observe(document.body)
+request("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "followup-suggest", version: "1" }, appCapabilities: {} })
+  .then((result) => { applyContext(result?.hostContext); post({ method: "ui/notifications/initialized" }) })
+</script>
+</body>
+</html>
