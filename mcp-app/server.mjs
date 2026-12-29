@@ -11,15 +11,16 @@ const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 export const MAX_ROWS = 5
 export const MAX_TEXT = 600
 export const MAX_LABEL = 40
+export const MAX_LEAD = 500 // as in the mod
 
 const DESCRIPTION = [
-  "Show the user a menu of 1 to 5 follow-up prompts they can tick, edit and send.",
-  "This is the normal way to end a turn that changed files, ran a task or finished a review: call it once, right before your final reply, whenever a useful step is still open (not checked, not tested, not committed, found on the way, deferred to later).",
-  "Do not call it for a factual answer, a finished explanation, a closed decision, when nothing useful is left, when you wait for background work, or as a subagent or delegated task.",
-  "Each row is a complete message in the user's voice and language that makes sense without the others: name the file, PR or thing it is about.",
-  "Give every step you can already tell the request still needs, in the order to do them; put small steps that belong together in one row.",
+  "Call this once before the final reply of every turn that changed files, ran a task or finished a review, unless nothing useful is left to do. Work that was not run, tested, reviewed or committed still has a step left.",
+  "It shows the user a menu of 1 to 5 follow-up prompts to tick, edit and send; listing next steps in the reply instead gives them nothing to click.",
+  "Do not call it for a factual answer, a finished explanation, a closed decision, when you wait for background work, or as a subagent or delegated task.",
+  "Each row is a complete message in the user's voice and language that makes sense without the others: name the file (full path), PR or thing it is about.",
+  "Give every step you can already tell the request still needs, in the order to do them; put small steps that belong together in one row, and leave out a step needed only if an earlier one fails.",
   "For an open decision write one row with the option you recommend, never two rows that contradict each other.",
-  "Leave out what the user ruled out, what only the user can do, and anything destructive.",
+  "Leave out what the user ruled out or postponed, what only the user can do, anything destructive, publishing or sending they have not authorized, and unrelated work you noticed on the way.",
   "Do not repeat the rows in your reply.",
 ].join(" ")
 
@@ -94,7 +95,9 @@ export function handle(method, params) {
     case "resources/templates/list": return { resourceTemplates: [] }
     case "resources/read": {
       if (params?.uri !== URI) throw new RpcError(-32002, "Unknown resource: " + params?.uri)
-      const text = readFileSync(new URL("./menu.html", import.meta.url), "utf8")
+      // The user's own opening line, the counterpart of `/fu lead`. Written into a script: "<" must not close it.
+      const lead = JSON.stringify((process.env.FOLLOWUPS_LEAD ?? "").slice(0, MAX_LEAD)).replaceAll("<", "\\u003c")
+      const text = readFileSync(new URL("./menu.html", import.meta.url), "utf8").replace('LEAD = ""', () => "LEAD = " + lead)
       return { contents: [{ uri: URI, mimeType: "text/html;profile=mcp-app", text, _meta: { ui: { permissions: { clipboardWrite: {} } } } }] }
     }
     default: throw new RpcError(-32601, "Method not found: " + method)
