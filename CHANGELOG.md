@@ -2,6 +2,13 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.12.0 (2026-12-29)
+
+- Changed in the T3 Code menu: your own line (`FOLLOWUPS_LEAD`) is a row of its own at the end of every menu. You can send
+  it alone or with any rows; before, it was only added when every row was ticked. "Select all" includes it; ticking the
+  other rows by hand no longer adds it.
+- Changed: the agent may offer a concrete improvement to the work it just did when it saw the reason for it.
+
 ## 2.11.0 (2026-12-29)
 
 - New in the T3 Code menu: `FOLLOWUPS_LEAD` puts your own opening line above the rows when all of them are ticked, like

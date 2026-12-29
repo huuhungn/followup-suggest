@@ -122,21 +122,39 @@ test("hidden characters never reach the message, by the same rules as the mod", 
   assert.equal($("menu").hidden, true)
 })
 
-test("the user's own line opens the whole menu, and only that", async () => {
-  const lead = 'Finish it all, "in one go" </script><b>'
-  const { $, tick } = await openMenu(DO, lead + " $& $`\u200b")
-  tick(0); tick(1)
+test("the user's own line is a row of its own that opens the message", async () => {
+  const lead = 'Finish it all, "in one go" </script><b>', own = lead + " $& $`"
+  const { $, tick, edit } = await openMenu(DO, own + "\u200b")
+  assert.equal($("rows").children.length, 4)
+  tick(0); tick(1); tick(2)
   assert.ok(!$("draft").value.includes("Finish it all"))
-  tick(2)
-  assert.equal($("draft").value, lead + " $& $`\n1. Do A\n2. Do B\n3. Do C")
-  const one = await openMenu(DO.slice(0, 1), lead)
-  one.tick(0)
-  assert.equal(one.$("draft").value, lead + "\nDo A")
-  one.tick(0, false)
-  assert.equal(one.$("draft").value, "")
-  const long = await openMenu(DO.slice(0, 1), "x".repeat(MAX_LEAD + 1))
-  long.tick(0)
-  assert.equal(long.$("draft").value, "x".repeat(MAX_LEAD) + "\nDo A")
+  tick(3)
+  assert.equal($("draft").value, own + "\n1. Do A\n2. Do B\n3. Do C")
+  tick(1, false); tick(2, false)
+  assert.equal($("draft").value, own + "\nDo A")
+  tick(0, false)
+  assert.equal($("draft").value, own) // it can go alone
+  tick(3, false)
+  assert.equal($("draft").value, "")
+  tick(0)
+  edit("Do A, carefully")
+  tick(3)
+  assert.equal($("draft").value, own + "\nDo A, carefully")
+  tick(3, false)
+  assert.equal($("draft").value, "Do A, carefully")
+  edit("")
+  tick(3)
+  assert.equal($("draft").value, own)
+  const several = await openMenu(DO, own)
+  several.tick(0); several.tick(1)
+  several.edit(several.$("draft").value + "\nBe quick")
+  several.tick(3) // the built-in opening line makes way
+  assert.equal(several.$("draft").value, own + "\n1. Do A\n2. Do B\nBe quick")
+  const one = await openMenu(DO.slice(0, 1), "x".repeat(MAX_LEAD + 1))
+  one.$("all").on.click()
+  assert.equal(one.$("draft").value, "x".repeat(MAX_LEAD) + "\nDo A")
+  assert.equal((await openMenu([], lead)).$("menu").hidden, true)
+  assert.equal((await openMenu(DO)).$("rows").children.length, 3)
 })
 
 test("Ctrl+Enter in the box presses Send, Enter does not", async () => {
