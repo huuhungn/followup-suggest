@@ -204,7 +204,8 @@ Optional: the environment variable `FOLLOWUPS_LEAD` is your own opening line (up
 
 - It needs an app that renders MCP Apps, and Claude Code 2.1.301 or newer. T3 Code renders them for Codex threads too.
   Do not add the server elsewhere: the agent would be told that a menu is on screen when there is none.
-- The agent decides when to call it, so a menu can be missing; asking "suggest what is next" brings one. The `/fu`
+- The agent decides when to call it, so a menu can be missing; asking "suggest what is next" brings one. Claude usually
+  calls it by itself. Codex did not in our tests, not even with a rule in `AGENTS.md`, so ask for it there. The `/fu`
   commands, dismissed rows, statistics and self-tuning belong to the mod and do not exist here.
 - Cost: the tool's description in every session, and one more model step in a turn that shows a menu.
 - The menu forgets ticks, edits and what you sent when the app loads it again, for example when you reopen the thread.
