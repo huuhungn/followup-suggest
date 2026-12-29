@@ -2,6 +2,13 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.11.0 (2026-12-29)
+
+- New in the T3 Code menu: `FOLLOWUPS_LEAD` puts your own opening line above the rows when all of them are ticked, like
+  `/fu lead` in the mod; Ctrl+Enter in the message box presses Send.
+- Changed: the tool's description now opens with when to call it, and takes over more of the mod's rules for rows (no
+  unrelated work, nothing you postponed, no publishing you did not authorize).
+
 ## 2.10.0 (2026-12-29)
 
 - New: `mcp-app/`, the menu for apps that run Claude Code or Codex without its terminal screen and render MCP Apps, such

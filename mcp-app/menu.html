@@ -45,13 +45,16 @@ const STRINGS = {
   vi: { title: "Gợi ý tiếp theo", all: "Chọn tất cả", none: "Bỏ chọn", send: "Gửi", copy: "Sao chép", draft: "Tin sẽ gửi, sửa được", sending: "Đang chờ xác nhận…", sent: "Đã gửi", notSent: "Chưa gửi. ", copied: "Đã sao chép", copyFailed: "Không sao chép được: hãy chọn chữ ở ô trên.",
     lead: "Làm lần lượt các việc sau cho đến khi xong hết, rồi báo lại đã làm gì và còn gì:" },
 }
+const LEAD = "" // filled in by server.mjs from FOLLOWUPS_LEAD
 const VIETNAMESE = /[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i
 const $ = (id) => document.getElementById(id)
 let T = STRINGS.en, rows = [], edited = false, isSending = false
 
-// One row goes as it is; several go as one numbered job.
+// One row goes as it is; several go as one numbered job. The user's own line opens the whole menu, as in the mod.
 function compose(texts) {
-  return texts.length < 2 ? texts.join("") : [T.lead, ...texts.map((text, i) => (i + 1) + ". " + text)].join("\n")
+  const lead = texts.length === rows.length && clean(LEAD) || texts.length > 1 && T.lead
+  const lines = texts.length < 2 ? texts : texts.map((text, i) => (i + 1) + ". " + text)
+  return texts.length && lead ? [lead, ...lines].join("\n") : lines.join("\n")
 }
 
 // A model writes the rows, perhaps from a page it read: what is sent must be what the user sees. Same rules as cleanText()
@@ -126,6 +129,9 @@ function show(args) {
 }
 
 $("draft").addEventListener("input", () => { edited = true; refresh() })
+$("draft").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) $("send").click() // does nothing while disabled
+})
 $("all").addEventListener("click", () => {
   const isOn = boxes().some((box) => !box.checked)
   for (const box of boxes()) if (box.checked !== isOn) pick(box, isOn)

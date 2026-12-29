@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { runInNewContext } from "node:vm"
 import { cleanText } from "../hooks/register.js"
-import { MAX_LABEL, MAX_ROWS, MAX_TEXT, handle, problem } from "./server.mjs"
+import { MAX_LABEL, MAX_LEAD, MAX_ROWS, MAX_TEXT, handle, problem } from "./server.mjs"
 
 const row = { label: "Run the tests", text: "Run the parser tests and report the failures." }
 
@@ -58,14 +58,15 @@ test("speaks JSON-RPC over stdio, one line per message, and survives bad input",
 })
 
 // Runs the page's own script against the few DOM calls it makes, with this test as the host.
-async function openMenu(rows) {
+async function openMenu(rows, lead) {
   const element = (id) => ({ id, hidden: false, value: "", textContent: "", children: [], on: {}, attributes: {},
-    append(...nodes) { this.children.push(...nodes) }, replaceChildren(...nodes) { this.children = nodes }, focus() {},
+    append(...nodes) { this.children.push(...nodes) }, replaceChildren(...nodes) { this.children = nodes }, focus() {}, click() { this.on.click() },
     addEventListener(type, run) { this.on[type] = run }, setAttribute(name, value) { this.attributes[name] = value } })
   const byId = {}, posted = [], win = element("window"), $ = (id) => byId[id] ??= element(id)
   const parent = { postMessage: (message) => posted.push(structuredClone(message)) }
   const boxes = () => $("rows").children.map((item) => item.children[0].children[0])
-  const html = readFileSync(new URL("./menu.html", import.meta.url), "utf8")
+  process.env.FOLLOWUPS_LEAD = lead ?? ""
+  const html = handle("resources/read", { uri: "ui://followup-suggest/menu.html" }).contents[0].text
   runInNewContext(html.split("<script>")[1].split("</script>")[0], { parent, navigator: {}, ResizeObserver: class { observe() {} },
     document: { getElementById: $, createElement: element, querySelectorAll: boxes, documentElement: {}, hasFocus: () => false },
     addEventListener: (type, run) => win.addEventListener(type, run), window: win })
@@ -119,6 +120,37 @@ test("hidden characters never reach the message, by the same rules as the mod", 
   }
   const { $ } = await openMenu([{ text: "Run the tests\u{e0041}" }])
   assert.equal($("menu").hidden, true)
+})
+
+test("the user's own line opens the whole menu, and only that", async () => {
+  const lead = 'Finish it all, "in one go" </script><b>'
+  const { $, tick } = await openMenu(DO, lead + " $& $`\u200b")
+  tick(0); tick(1)
+  assert.ok(!$("draft").value.includes("Finish it all"))
+  tick(2)
+  assert.equal($("draft").value, lead + " $& $`\n1. Do A\n2. Do B\n3. Do C")
+  const one = await openMenu(DO.slice(0, 1), lead)
+  one.tick(0)
+  assert.equal(one.$("draft").value, lead + "\nDo A")
+  one.tick(0, false)
+  assert.equal(one.$("draft").value, "")
+  const long = await openMenu(DO.slice(0, 1), "x".repeat(MAX_LEAD + 1))
+  long.tick(0)
+  assert.equal(long.$("draft").value, "x".repeat(MAX_LEAD) + "\nDo A")
+})
+
+test("Ctrl+Enter in the box presses Send, Enter does not", async () => {
+  const { $, sent, tick } = await openMenu(DO)
+  tick(0)
+  $("draft").on.keydown({ key: "Enter" })
+  $("draft").on.keydown({ key: "Enter", ctrlKey: true, isComposing: true })
+  assert.equal(sent().length, 0)
+  $("draft").on.keydown({ key: "Enter", ctrlKey: true })
+  assert.equal(sent().length, 1)
+  const mac = await openMenu(DO)
+  mac.tick(0)
+  mac.$("draft").on.keydown({ key: "Enter", metaKey: true })
+  assert.equal(mac.sent().length, 1)
 })
 
 test("a call the server refused shows no menu", async () => {
