@@ -6,6 +6,7 @@ import { createInterface } from "node:readline"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { runInNewContext } from "node:vm"
+import { cleanText } from "../hooks/register.js"
 import { MAX_LABEL, MAX_ROWS, MAX_TEXT, handle, problem } from "./server.mjs"
 
 const row = { label: "Run the tests", text: "Run the parser tests and report the failures." }
@@ -14,7 +15,8 @@ test("rows are checked before anything is shown", () => {
   assert.equal(problem({ rows: [row] }), null)
   assert.equal(problem({ rows: Array(MAX_ROWS).fill({ text: "x".repeat(MAX_TEXT) }) }), null)
   for (const bad of [undefined, {}, { rows: [] }, { rows: Array(MAX_ROWS + 1).fill(row) }, { rows: ["text"] }, { rows: [null] }, { rows: [{ text: "  " }] },
-    { rows: [{ text: "x".repeat(MAX_TEXT + 1) }] }, { rows: [{ text: "x", label: "x".repeat(MAX_LABEL + 1) }] }, { rows: [{ text: "x", label: 1 }] }]) {
+    { rows: [{ text: "x".repeat(MAX_TEXT + 1) }] }, { rows: [{ text: "x", label: "x".repeat(MAX_LABEL + 1) }] }, { rows: [{ text: "x", label: 1 }] },
+    { rows: [{ text: "x\u{e0041}" }] }]) {
     assert.ok(problem(bad), JSON.stringify(bad)?.slice(0, 60))
     assert.equal(handle("tools/call", { name: "suggest_followups", arguments: bad }).isError, true)
   }
@@ -106,6 +108,17 @@ test("after an edit a tick adds its line once and an untick takes it out", async
   edit($("draft").value + "\nBe quick")
   tick(1, false) // a numbered line goes too
   assert.match($("draft").value, /\n1\. Do A\nBe quick$/)
+})
+
+test("hidden characters never reach the message, by the same rules as the mod", async () => {
+  for (const text of ["Run\u200b the\u202e tests", "one\ntwo\u0007", "a\u3164b \ufe0f c", "\x1b[31mred\x1b[0m", "e" + "\u0301".repeat(9), "Ti\u1ebfng Vi\u1ec7t \u{1f600}"]) {
+    const { $, tick } = await openMenu([{ text }])
+    tick(0)
+    assert.equal($("draft").value, cleanText(text, 600))
+    assert.equal($("rows").children[0].children[0].children[1].children.at(-1), cleanText(text, 600))
+  }
+  const { $ } = await openMenu([{ text: "Run the tests\u{e0041}" }])
+  assert.equal($("menu").hidden, true)
 })
 
 test("a call the server refused shows no menu", async () => {

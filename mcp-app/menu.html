@@ -54,6 +54,14 @@ function compose(texts) {
   return texts.length < 2 ? texts.join("") : [T.lead, ...texts.map((text, i) => (i + 1) + ". " + text)].join("\n")
 }
 
+// A model writes the rows, perhaps from a page it read: what is sent must be what the user sees. Same rules as cleanText()
+// in hooks/register.js: one line, no invisible characters, nothing at all from text that hides Unicode tag characters.
+function clean(text) {
+  if (typeof text !== "string" || /[\u{e0000}-\u{e007f}]/u.test(text)) return ""
+  return text.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/\s+/g, " ").replace(/[\p{Cc}\p{Cf}\p{Cn}\p{Co}\p{Cs}\p{Variation_Selector}\u115f\u1160\u3164\uffa0]/gu, "")
+    .replace(/(\p{M}{3})\p{M}+/gu, "$1").replace(/ {2,}/g, " ").trim()
+}
+
 let nextId = 1
 const waiting = new Map()
 const post = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*")
@@ -92,7 +100,7 @@ function refresh() {
 }
 
 function show(args) {
-  rows = (Array.isArray(args?.rows) ? args.rows : []).filter((row) => typeof row?.text === "string" && row.text.trim())
+  rows = (Array.isArray(args?.rows) ? args.rows : []).map((row) => ({ label: clean(row?.label), text: clean(row?.text) })).filter((row) => row.text)
   $("menu").hidden = !rows.length
   if (!rows.length) return
   const lang = VIETNAMESE.test(rows.map((row) => row.text).join(" ")) ? "vi" : "en"
@@ -106,7 +114,7 @@ function show(args) {
     const box = Object.assign(document.createElement("input"), { type: "checkbox", value: i })
     box.addEventListener("change", () => { pick(box, box.checked); $("status").textContent = ""; refresh() })
     const words = Object.assign(document.createElement("span"), { className: "text" })
-    if (typeof row.label === "string" && row.label.trim()) words.append(Object.assign(document.createElement("span"), { className: "what", textContent: row.label }))
+    if (row.label) words.append(Object.assign(document.createElement("span"), { className: "what", textContent: row.label }))
     words.append(row.text)
     const label = document.createElement("label")
     label.append(box, words)

@@ -53,6 +53,8 @@ const TOOL = {
   _meta: { ui: { resourceUri: URI }, "anthropic/alwaysLoad": true },
 }
 
+const TAG_CHARS = /[\u{e0000}-\u{e007f}]/u // only good for hiding text; the page drops such rows
+
 /** What is wrong with the tool's arguments, or null. */
 export function problem(args) {
   const rows = args?.rows
@@ -61,6 +63,7 @@ export function problem(args) {
     if (typeof row?.text !== "string" || !row.text.trim()) return `row ${i + 1} needs a text`
     if (row.text.length > MAX_TEXT) return `row ${i + 1} is longer than ${MAX_TEXT} characters`
     if (row.label !== undefined && (typeof row.label !== "string" || row.label.length > MAX_LABEL)) return `the label of row ${i + 1} must be text of at most ${MAX_LABEL} characters`
+    if (TAG_CHARS.test(row.text + (row.label ?? ""))) return `row ${i + 1} contains hidden characters`
   }
   return null
 }
