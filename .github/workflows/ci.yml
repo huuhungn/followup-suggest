@@ -27,3 +27,5 @@ jobs:
         run: claude plugin validate .
       - name: Run the tests
         run: claude plugin test
+      - name: Test the MCP App
+        run: node --test mcp-app/server.test.mjs

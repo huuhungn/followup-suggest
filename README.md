@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.9.1.
+Version 2.10.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -183,6 +183,29 @@ reinsert or restore it. Saved menus from older versions use their saved check ma
 
 `auto` language detection looks for letters that only Vietnamese uses; a Vietnamese prompt typed without diacritics is
 read as English.
+
+## In T3 Code and other apps
+
+Apps such as [T3 Code](https://github.com/pingdotgg/t3code) run Claude Code without its terminal screen, so the band has
+nowhere to draw and the mod stays silent there. `mcp-app/` brings the menu to them as an
+[MCP App](https://github.com/modelcontextprotocol/ext-apps): a small MCP server (Node.js 18 or newer, no dependencies)
+with one tool, `suggest_followups`. The agent calls it right before its final reply when work ended with steps still open.
+You tick rows, edit the message in the box, press Send, and the app asks you to confirm.
+
+In T3 Code open Settings > Tools, add a command server and start a new thread:
+
+```
+command: node
+args:    /path/to/followup-suggest/mcp-app/server.mjs
+```
+
+- It needs an app that renders MCP Apps, and Claude Code 2.1.301 or newer. T3 Code renders them for Codex threads too.
+  Do not add the server elsewhere: the agent would be told that a menu is on screen when there is none.
+- The agent decides when to call it, so a menu can be missing; asking "suggest what is next" brings one. The `/fu`
+  commands, dismissed rows, statistics and self-tuning belong to the mod and do not exist here.
+- Cost: the tool's description in every session, and one more model step in a turn that shows a menu.
+- The menu forgets ticks, edits and what you sent when the app loads it again, for example when you reopen the thread.
+- An app cannot write into T3 Code's message box; that is why the menu has its own.
 
 ## Self-tuning
 

@@ -2,6 +2,12 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.10.0 (2026-12-29)
+
+- New: `mcp-app/`, the menu for apps that run Claude Code or Codex without its terminal screen and render MCP Apps, such
+  as T3 Code. The agent calls one tool before its final reply; you tick rows, edit the message and send it. The mod itself
+  is unchanged and still draws nothing there.
+
 ## 2.9.1 (2026-12-27)
 
 - Fixed: in a ban written as a list ("do not commit, push or deploy" and its Vietnamese form) only the first action was
