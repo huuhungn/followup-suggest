@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.11.0.
+Version 2.13.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -190,7 +190,9 @@ Apps such as [T3 Code](https://github.com/pingdotgg/t3code) run Claude Code with
 nowhere to draw and the mod stays silent there. `mcp-app/` brings the menu to them as an
 [MCP App](https://github.com/modelcontextprotocol/ext-apps): a small MCP server (Node.js 18 or newer, no dependencies)
 with one tool, `suggest_followups`. The agent calls it right before its final reply when work ended with steps still open.
-You tick rows, edit the message in the box, press Send, and the app asks you to confirm.
+Press "Send all", or tick rows, edit the message in the box and press Send; the app asks you to confirm. Rows you sent are
+marked, and the button then offers the rest. A row that approves something you held back, such as a release, goes only when
+you tick it.
 
 In T3 Code open Settings > Tools, add a command server and start a new thread:
 
@@ -201,7 +203,7 @@ args:    /path/to/followup-suggest/mcp-app/server.mjs
 
 Optional: the environment variable `FOLLOWUPS_LEAD` is your own opening line (up to 500 characters), the counterpart of
 `/fu lead`. It is the last row of every menu: tick it alone, with some rows or with "Select all", and it opens the
-message. Ctrl+Enter (Cmd+Enter) in the message box presses Send.
+message; "Send all" and "Send the rest" always include it. Ctrl+Enter (Cmd+Enter) anywhere in the menu sends the ticked rows.
 
 - It needs an app that renders MCP Apps, and Claude Code 2.1.301 or newer. T3 Code renders them for Codex threads too.
   Do not add the server elsewhere: the agent would be told that a menu is on screen when there is none.

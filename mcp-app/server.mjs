@@ -16,11 +16,12 @@ export const MAX_LEAD = 500 // as in the mod
 const DESCRIPTION = [
   "Call this once before the final reply of every turn that changed files, ran a task or finished a review, unless nothing useful is left to do. Work that was not run, tested, reviewed or committed still has a step left.",
   "It shows the user a menu of 1 to 5 follow-up prompts to tick, edit and send; listing next steps in the reply instead gives them nothing to click.",
-  "Do not call it for a factual answer, a finished explanation, a closed decision, when you wait for background work, or as a subagent or delegated task.",
+  "Do not call it for a factual answer, a finished explanation, a closed decision, when all that is left is waiting for background work or for someone else, or as a subagent or delegated task.",
   "Each row is a complete message in the user's voice and language that makes sense without the others: name the file (full path), PR or thing it is about.",
+  "If your reply would tell the user what to say or confirm for something to happen (\"say 'deploy' to ship it tonight\"), that message is a row with `approval` set that also names what it approves: call this with it, even while other work is still running.",
   "Give every step you can already tell the request still needs, in the order to do them; put small steps that belong together in one row, and leave out a step needed only if an earlier one fails.",
   "For an open decision write one row with the option you recommend, never two rows that contradict each other.",
-  "Leave out what the user ruled out or postponed, what only the user can do, anything destructive, publishing or sending they have not authorized, and unrelated work you noticed on the way.",
+  "Leave out what the user ruled out or postponed, what only the user can do, anything destructive, publishing or sending they have not authorized (an `approval` row is how they authorize it), and unrelated work you noticed on the way.",
   "A concrete improvement to the same work counts as a step when you saw the reason for it while working: name that reason in the row. Never invent one to fill the menu.",
   "Do not repeat the rows in your reply.",
 ].join(" ")
@@ -41,6 +42,7 @@ const TOOL = {
           properties: {
             label: { type: "string", maxLength: MAX_LABEL, description: "What the row does, in 2 to 5 words. Shown beside the prompt, never sent." },
             text: { type: "string", minLength: 1, maxLength: MAX_TEXT, description: "The prompt to send." },
+            approval: { type: "boolean", description: "True when sending the row approves something the user has held back, such as a release, a deploy or a message to others. The user must tick such a row; \"Send all\" leaves it out." },
           },
           required: ["text"],
           additionalProperties: false,
@@ -65,6 +67,7 @@ export function problem(args) {
     if (typeof row?.text !== "string" || !row.text.trim()) return `row ${i + 1} needs a text`
     if (row.text.length > MAX_TEXT) return `row ${i + 1} is longer than ${MAX_TEXT} characters`
     if (row.label !== undefined && (typeof row.label !== "string" || row.label.length > MAX_LABEL)) return `the label of row ${i + 1} must be text of at most ${MAX_LABEL} characters`
+    if (row.approval !== undefined && typeof row.approval !== "boolean") return `approval of row ${i + 1} must be true or false`
     if (TAG_CHARS.test(row.text + (row.label ?? ""))) return `row ${i + 1} contains hidden characters`
   }
   return null
