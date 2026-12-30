@@ -1,13 +1,15 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { readFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { runInNewContext } from "node:vm"
 import { cleanText } from "../hooks/register.js"
-import { MAX_LABEL, MAX_LEAD, MAX_ROWS, MAX_TEXT, handle, problem } from "./server.mjs"
+import { MAX_LABEL, MAX_LEAD, MAX_ROWS, MAX_TEXT, handle, ownLine, problem } from "./server.mjs"
 
 const row = { label: "Run the tests", text: "Run the parser tests and report the failures." }
 
@@ -201,6 +203,23 @@ test("the user's own line is a row of its own that opens the message", async () 
   assert.equal(one.$("draft").value, "x".repeat(MAX_LEAD) + "\nDo A")
   assert.equal((await openMenu([], lead)).$("menu").hidden, true)
   assert.equal((await openMenu(DO)).$("rows").children.length, 3)
+})
+
+test("without FOLLOWUPS_LEAD the line saved with /fu lead is used", () => {
+  const home = mkdtempSync(join(tmpdir(), "followups-")), store = join(home, "plugins", "store"), env = { CLAUDE_CONFIG_DIR: home }
+  try {
+    assert.equal(ownLine(env), "")
+    mkdirSync(store, { recursive: true })
+    const save = (name, text, time) => { writeFileSync(join(store, name), text); utimesSync(join(store, name), time, time) }
+    save("followup-suggest_inline-a.json", '{"lead":"Old"}', 1000)
+    save("followup-suggest_followup-suggest-b.json", JSON.stringify({ lead: "y".repeat(MAX_LEAD + 1) }), 2000)
+    save("followup-suggest_inline-a.json.bak", '{"lead":"Backup"}', 3000)
+    save("other_inline-c.json", '{"lead":"Other"}', 3000)
+    assert.equal(ownLine(env), "y".repeat(MAX_LEAD))
+    assert.equal(ownLine({ ...env, FOLLOWUPS_LEAD: "Mine" }), "Mine")
+    assert.equal(ownLine({ ...env, FOLLOWUPS_LEAD: "" }), "")
+    for (const bad of ["{", "null", '{"lead":1}', "{}"]) { save("followup-suggest_inline-a.json", bad, 4000); assert.equal(ownLine(env), "") }
+  } finally { rmSync(home, { recursive: true }) }
 })
 
 test("Ctrl+Enter anywhere in the menu presses Send once, Enter does not", async () => {

@@ -21,16 +21,16 @@ const RULES = [
   "the option you recommended, restated; when you recommended none, a row asking you to decide and carry out the option you judge best for that decision.",
   "Every line is a message the user sends to you, in the user's voice: never your question, request or instruction to the user (tell me, send me, type X then tell me).",
   "When only the user can do the next step (log in, reconnect, approve), write what they send after doing it (for example: Reconnected the server, rerun the check). When the answer is a fact only the user knows, output no line for it.",
-  "When your answer tells the user what to say or confirm for something to happen (say 'deploy' to ship it tonight), that message is an INPUT row naming what it approves, even for a side effect they held back: sending it is their approval.",
+  "When your answer tells the user what to say or confirm for something to happen (say 'deploy' to ship it tonight), that message is an INPUT row naming what it approves, also for a side effect they kept for their own go-ahead (never one they ruled out): sending it is their approval.",
   "Answer NONE when the reply is self-contained: a factual answer, a finished explanation, a closed decision, or nothing safe remains.",
   "Answer DONE instead when the latest request asked for work, that work is finished, its result was checked, and nothing it needs is left. The user reads DONE as permission to stop, so when anything is unproven or open, write its line.",
   "Silence is correct. Never pad. One precise prompt beats three speculative ones. Offer several only when each is genuinely distinct and useful.",
-  "The user's own instructions beat any default next step: NEVER suggest an action they forbade, limited or postponed in this conversation (for example if they said do not run it, never suggest running it; verify by reading instead).",
+  "The user's own instructions beat any default next step: NEVER suggest an action they forbade, limited or postponed in this conversation, except as the INPUT row of their own go-ahead (for example if they said do not run it, never suggest running it; verify by reading instead).",
   "Never suggest fixing or extending something your own answer described as outside the scope of the latest request, pre-existing, or left over from an earlier turn: those are not follow-ups of this request.",
   "Scope gate, every prompt must: continue THIS conversation's latest request or an unresolved step of your last answer;",
   "stay inside this session's objective, project, files and side-effect boundary; still be needed (not done, not already running, not blocked on someone else).",
   "Never propose: cleanup, audits, deploys, PRs, restarts or cross-project work merely noticed on the way; anything learned only from memory or other sessions;",
-  "side effects (push, deploy, delete, send, publish) unless the user already authorized them, in this conversation or in their standing instructions (suggest review, dry-run or preview instead); vague prompts like continue or what next.",
+  "side effects (push, deploy, delete, send, publish) unless the user already authorized them, in this conversation or in their standing instructions, or the row is the INPUT row of their go-ahead (suggest review, dry-run or preview instead); vague prompts like continue or what next.",
   "Each prompt: in the language of the user's latest request (with full diacritics where the language has them), imperative, at most 140 characters not counting file paths, complete and sendable verbatim,",
   "naming the exact object (write the full absolute path of any file from this conversation, never a bare name or a partial path); no placeholders, ellipses, quotes, backticks, brackets or URLs with a scheme. Phrase them independently so several can be sent together.",
 ].join("\n")
@@ -612,9 +612,24 @@ export function dropForbidden(items, forbidden, unaccented = []) {
 }
 
 // "Do not deploy until I say so" is no ban of the answer that says so: the user keeps that word for themself, and an INPUT
-// row is that word. "No deploy this week" names no such moment and stays a ban.
-const ON_MY_WORD = /(?<!\p{L})(?:(?:khi|nếu|chờ|đợi|trừ khi)(?: nào)? (?:tôi|mình|anh|chị)(?: (?:chưa|đã|có))? (?:nhắn|bảo|nói|duyệt|đồng ý|cho phép|xác nhận)|(?:until|unless|before|without|when|if|after) (?:i|my)(?:['’]ve| have| explicitly| first)? ?(?:say|said|tell|told|approved?|approval|confirm(?:ed)?|ok|okay|permission|go-ahead)|chưa được (?:tôi|mình) duyệt)(?!\p{L})/iu
-export const waitsForMyWord = (text) => ON_MY_WORD.test(text)
+// row is that word. "No deploy this week" names no such moment and stays a ban, as does every other action in that prompt.
+const ME = "(?:tôi|mình|anh|chị)"
+const WORD_VI = `(?<!(?:kể cả|ngay cả|dù) )(?:khi|nếu|đến lúc|chờ|đợi)(?: nào)? ${ME}(?: (?:chưa|đã|có))? (?:nhắn|bảo|nói|duyệt|đồng ý|cho phép|xác nhận|ok)|chưa (?:được )?${ME} (?:duyệt|đồng ý|cho phép|xác nhận)|(?:chờ|đợi) lệnh|hỏi ${ME} trước`
+const WORD_EN = "(?:until|unless|before|without|only (?:when|if|after)) (?:i|my)(?:['’]ve| have| explicitly| first| give(?: you)?(?: the| my| an)?)* (?:say|said|tell|told|approved?|approval|confirm(?:ed)?|ok|okay|ask(?:ed)?|permission|go-ahead|sign off)|wait for my (?:approval|confirmation|ok|okay|go-ahead|word)|without asking me|ask me first"
+const ON_MY_WORD = new RegExp(`(?<!\\p{L})(?:${WORD_VI}|${WORD_EN}|${plain(WORD_VI)})(?!\\p{L})`, "iu")
+// Those of the banned `verbs` that such a moment belongs to: named in the same clause, or in the one before it.
+export function reservedVerbs(text, verbs) {
+  const found = new Set()
+  for (const sentence of text.toLowerCase().split(/[.!?\n]+/)) {
+    const clauses = sentence.split(/[,;:]/)
+    clauses.forEach((clause, i) => {
+      if (!ON_MY_WORD.test(clause)) return
+      const named = (c = "") => verbs.filter((v) => (" " + c.split(/[^\p{L}]+/u).join(" ") + " ").includes(" " + v + " "))
+      for (const v of named(clause).length ? named(clause) : named(clauses[i - 1])) found.add(v)
+    })
+  }
+  return [...found]
+}
 
 // A NEXT/HANDOFF suggestion that works on an absolute path whose file name the latest request never mentions is a
 // leftover from an earlier turn (seen in a real session: the menu offered fixes for the previous task's files), unless
@@ -1864,8 +1879,9 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     if (epoch !== mine) return null // grounding is asynchronous too; forget/new prompts still invalidate it
     keep("checked", dropAlreadyChecked(items, turnChecks))
     const own = ownWords()
-    const allowed = dropForbidden(items, forbiddenVerbs(own), forbiddenVerbs(own, true))
-    keep("forbidden", items.filter((it) => allowed.includes(it) || (it.tag === "INPUT" && waitsForMyWord(own))))
+    const bans = [forbiddenVerbs(own), forbiddenVerbs(own, true)]
+    const flat = bans.map((verbs) => { const kept = reservedVerbs(own, verbs); return verbs.filter((v) => !kept.includes(v)) })
+    keep("forbidden", items.filter((it) => dropForbidden([it], ...(it.tag === "INPUT" ? flat : bans)).length))
     // An open step passed this check when it was new, with the files of that turn, which this turn no longer knows.
     keep("offTopic", items.filter((it) => steps.includes(it) || dropOffTopic([it], latest, turnChecks).length))
     keep("unknown", dropUnknownCommands(items, known))

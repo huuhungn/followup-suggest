@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { isWholeMenu, habitualLead, pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, forbiddenVerbs, waitsForMyWord, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
+import { isWholeMenu, habitualLead, pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, forbiddenVerbs, reservedVerbs, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
 
 type Seen = {
   forkCalls: number; haikuCalls: number; draft: string; fills: string[]; attended?: string; forkThrows?: boolean
@@ -1149,11 +1149,35 @@ test('a flat ban drops the answer that would lift it too', async ($, on) => {
   expect(b).toContain('Read back notes.md')
 })
 
-test('waitsForMyWord tells a decision the user kept from a flat ban', () => {
-  for (const text of ['Đừng phát hành; bản phát hành chỉ chạy khi tôi nhắn "phát hành".', 'Đừng deploy khi tôi chưa duyệt.', 'Chờ tôi xác nhận rồi mới gộp.',
-    'Do not deploy until I say so.', 'never merge without my approval', "don't push before I've approved it"]) expect([text, waitsForMyWord(text)]).toEqual([text, true])
-  for (const text of ['Tuần này không phát hành gì hết.', 'Do not deploy this week.', 'Khi tôi mở trang thì lỗi, đừng deploy.', 'Chỉ hỏi khi cần tôi quyết việc không hoàn tác được.',
-    'do not push, I said that before']) expect([text, waitsForMyWord(text)]).toEqual([text, false])
+test('reservedVerbs finds the bans that end with the word of the user, and no other', () => {
+  const reserved = (text: string) => reservedVerbs(text, forbiddenVerbs(text))
+  for (const [text, verbs] of [
+    ['Đừng phát hành; bản phát hành chỉ chạy khi tôi nhắn "phát hành".', ['phát hành']], ['Đừng deploy khi tôi chưa duyệt.', ['deploy']],
+    ['Do not deploy until I say so.', ['deploy']], ['Never merge without my approval.', ['merge']], ["Don't push before I've approved it.", ['push']],
+    ['Tuần này không phát hành gì hết.', []], ['Do not deploy this week.', []], ['Khi tôi mở trang thì lỗi, đừng deploy.', []], ['Do not push, I said that before.', []],
+    ['Do not deploy, even if I say so.', []], ['Đừng deploy kể cả khi tôi bảo.', []], ['When I say hello the bot crashes, do not deploy.', []],
+    ['Do not deploy until I give you the ok.', ['deploy']], ["Do not push before I've explicitly approved it.", ['push']], ['Do not merge without asking me.', ['merge']],
+    ['Đừng deploy, chờ tôi duyệt.', ['deploy']], ['Đừng deploy khi chưa được anh duyệt.', ['deploy']], ['Đừng push tuần này, đừng deploy khi tôi chưa duyệt.', ['deploy']],
+    ['Do not deploy until I say so. Do not push this week.', ['deploy']], ['Đừng push tuần này. Đừng deploy khi tôi chưa duyệt.', ['deploy']],
+  ] as [string, string[]][]) expect([text, reserved(text)]).toEqual([text, verbs])
+})
+
+test('a decision kept for the user is found in Vietnamese typed without accents', () => {
+  const text = 'Khong deploy khi toi chua duyet. Dung push tuan nay.'
+  expect(forbiddenVerbs(text, true)).toContain('deploy')
+  expect(reservedVerbs(text, forbiddenVerbs(text, true))).toEqual(['deploy'])
+})
+
+test('a decision kept for one action does not lift the ban of another', async ($, on) => {
+  stubs(on, ['INPUT [Release now]: Deploy the new build described in RELEASE.md.', 'INPUT [Push]: Push the branch with notes.md.'].join('\n'), null, fresh())
+  await start($)
+  await $.prompt.submit({ text: 'Do not push anything this week.' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  await $.prompt.submit({ text: 'Fix the typos in notes.md. Do not deploy until I say so.' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const b = await band($)
+  expect(b).toContain('described in RELEASE.md')
+  expect(b).not.toContain('Push the branch')
 })
 
 test('the fork is anchored on the latest user request and told to ignore leftovers', async ($, on) => {
