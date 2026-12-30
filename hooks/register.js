@@ -1643,6 +1643,11 @@ export async function addToDraft($, parts, surface, alone) {
 // `isAll`: Insert all was asked for, which the user's own opening line goes with even when the menu has one row.
 // What "all" means: an approval goes in only when it is picked by itself, never along with the rest.
 const whole = () => last.flatMap((it, i) => it.tag === "APPROVE" ? [] : [i])
+const ALL = /^(all|tất cả|tat ca)$/
+const pickRows = (args) => {
+  const word = String(args ?? "").trim().toLowerCase()
+  return !word ? whole().slice(0, 1) : ALL.test(word) ? whole() : pickIndexes(word, last.length)
+}
 async function addIndexes($, indexes, surface, asGoal, isAll) {
   // A row already in the box is skipped; a checked row whose text has left the box (cleared, edited away) goes in again.
   const menu = last
@@ -1669,7 +1674,8 @@ async function addIndexes($, indexes, surface, asGoal, isAll) {
     counts.push(["used", last[i].tag])
     // Self-tuning learns from the order the model chose: not from questions, nor from a menu that kept rows push down.
     // In a menu of one or two rows every pick is a top row, which says nothing about how long a menu should be.
-    if (last.length > 2 && !last[0].held && last[i].tag !== "ASK") counts.push(["pos", String(i)])
+    const at = whole().indexOf(i) // an approval is no step: it says nothing about the length either
+    if (whole().length > 2 && at >= 0 && !last[0].held && last[i].tag !== "ASK") counts.push(["pos", String(at)])
     if (last[i].text.startsWith("/")) counts.push(["slash", "used"])
   }
   bump($, counts)
@@ -2140,9 +2146,9 @@ export function register(on, options) {
         await redraw($)
         return { text: L().thenOff }
       }
-      const picked = arg ? pickIndexes(arg, last.length) : []
+      const picked = arg ? pickRows(arg) : []
       // Unlike /fu 1 9, a number that names no row stops the whole command: the rest would mean something else.
-      const isClear = /^(all|tất cả|tat ca)$/.test(arg) || (/^[\d\s,]+$/.test(arg) && picked.length === arg.split(/[\s,]+/).filter(Boolean).length)
+      const isClear = ALL.test(arg) || (/^[\d\s,]+$/.test(arg) && picked.length === arg.split(/[\s,]+/).filter(Boolean).length)
       if (!picked.length || !isClear) return { text: L().thenHelp(held.map((it) => it.text)) }
       const later = (picked.length > 1 ? picked.slice(1) : picked).map((i) => last[i]).filter((it) => !held.some((h) => h.text === it.text))
       if (held.length + later.length > MAX_HELD) return { text: L().thenFull(MAX_HELD) }
@@ -2219,15 +2225,15 @@ export function register(on, options) {
       if (r) return r
       return epoch !== mine || !noMenu ? {} : { text: noMenu.why === "filtered" || noMenu.why === "done" ? whyLine().trim() : L().nowSilent }
     }
-    if (isLeadAlone() && /^(all|tất cả|tat ca)$/.test(word)) {
+    if (isLeadAlone() && ALL.test(word)) {
       await addLead($)
       return {}
     }
     if (!last.length) return { text: enabled ? L().noSuggestions + whyLine() : L().isOff }
     if (word === "goal") return canBeGoal() ? (await takeRows($, whole(), true)).reply : { text: L().goalNone }
-    const isAll = /^(all|tất cả|tat ca)$/.test(word)
+    const isAll = ALL.test(word)
     if (isAll && !whole().length && lead) { await addLead($); return {} } // only approvals: they are picked by number
-    const picked = isAll ? whole() : pickIndexes(e.args, last.length)
+    const picked = pickRows(e.args)
     if (!picked.length) return { text: L().usage(last.length, collapsed) }
     return (await takeRows($, picked, false, isAll)).reply
   })
@@ -2458,7 +2464,7 @@ export function register(on, options) {
       dimColor: true,
       onPress: async () => { await setCollapsed($, true) },
     })
-    const title = allDone
+    const title = used.size >= last.length
       ? Text({ color: "success", weight: "semibold", children: [fit(T.headerAllDone(last.length), cols - 4)] })
       : Text({ color: "suggestion", weight: "semibold", children: [fit(
           last[0].tag === "START" && !last[0].held ? T.headerStarters

@@ -4172,6 +4172,7 @@ test('an approval goes in only by its own number, never with Insert all or the g
   expect(await band($)).toContain('release it now')
   expect((await buttonsOf($))['fu-all'].label).toContain('2')
   await fu($, 'all')
+  expect(await band($)).not.toContain('Đã thêm hết 3') // the approval is not in the box
   expect(seen.draft).toBe(LEAD + '\n1. Run the tests again\n2. Read the diff of the config')
   await fu($, '3')
   expect(seen.draft).toContain('release it now')
@@ -4184,6 +4185,9 @@ test('an approval goes in only by its own number, never with Insert all or the g
   await answered($) // a menu of nothing but an approval: 0 is the own line by itself
   expect((await buttonsOf($))['fu-all']).toBeUndefined()
   expect((await buttonsOf($))['fu-lead'].hotkey).toBe('0')
+  expect(await band($)).not.toContain('Đã thêm hết')
+  expect((await fu($, '')).text).toContain('/fu 1')
+  expect(seen.draft).toBe('')
   await fu($, 'all')
   expect(seen.draft).toBe(LEAD)
   await send($, 'ok')
@@ -4192,6 +4196,22 @@ test('an approval goes in only by its own number, never with Insert all or the g
   expect((await buttonsOf($))['fu-goal']).toBeUndefined()
   await fu($, 'all')
   expect(seen.draft).toBe(LEAD + '\nRead the diff of the config')
+})
+
+test('/fu and /fu then all pass over an approval on top, and a number still takes it', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'APPROVE: release it now\nVERIFY: Run the tests again\nNEXT: Read the diff of the config', null, seen)
+  await start($)
+  await answered($)
+  await fu($, '')
+  expect(seen.draft).toBe('Run the tests again')
+  await send($, seen.draft)
+  seen.draft = ''
+  await answered($)
+  await fu($, 'then all')
+  expect(seen.draft).toBe('Run the tests again')
+  await fu($, '1')
+  expect(seen.draft).toContain('release it now')
 })
 
 test('/fu lead mine finds the line in a session that has saved nothing yet, and a starter is no opening line', async ($, on) => {
