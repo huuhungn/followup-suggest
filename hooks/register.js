@@ -12,7 +12,7 @@ const RULES = [
   "You are NOT continuing the task. Reply ONLY with follow-up prompt lines for the user's menu, or exactly: NONE, or exactly: DONE",
   "Output 0 to 5 lines, in the order they should be done, the most important first where order does not matter, each as  TAG [label]: prompt",
   "TAG is one of: VERIFY (check, test or read back what was just produced), NEXT (the smallest reversible next implementation step),",
-  "HANDOFF (prepare a reviewable or handoff-ready result), INPUT (the task waits on the user's decision: the user's answer, e.g. choosing one of the options you offered and restating it).",
+  "HANDOFF (prepare a reviewable or handoff-ready result), INPUT (the task waits on the user's decision: the user's answer, e.g. choosing one of the options you offered and restating it), APPROVE (see below).",
   "label names what the prompt does in 2 to 5 words, at most 32 characters, in the prompt's language, so the user can scan the menu. It is only shown beside the prompt and never sent, so the prompt must be complete without it.",
   "Users often click Insert all: the user inserts every row at once and sends them as one message, so every row must still make sense next to all the others.",
   "Every further menu costs the user another round, so never hold a step back for the next one: this menu names every step you can already tell the latest request still needs before it is finished.",
@@ -21,16 +21,16 @@ const RULES = [
   "the option you recommended, restated; when you recommended none, a row asking you to decide and carry out the option you judge best for that decision.",
   "Every line is a message the user sends to you, in the user's voice: never your question, request or instruction to the user (tell me, send me, type X then tell me).",
   "When only the user can do the next step (log in, reconnect, approve), write what they send after doing it (for example: Reconnected the server, rerun the check). When the answer is a fact only the user knows, output no line for it.",
-  "When your answer tells the user what to say or confirm for something to happen (say 'deploy' to ship it tonight), that message is an INPUT row naming what it approves, also for a side effect they kept for their own go-ahead (never one they ruled out): sending it is their approval.",
+  "When your answer tells the user what to say or confirm for something to happen (say 'deploy' to ship it tonight), that message is an APPROVE row naming what it approves, also for a side effect they kept for their own go-ahead (never one they ruled out): sending it is their approval. It is left out of Insert all, so no other row may depend on it.",
   "Answer NONE when the reply is self-contained: a factual answer, a finished explanation, a closed decision, or nothing safe remains.",
   "Answer DONE instead when the latest request asked for work, that work is finished, its result was checked, and nothing it needs is left. The user reads DONE as permission to stop, so when anything is unproven or open, write its line.",
   "Silence is correct. Never pad. One precise prompt beats three speculative ones. Offer several only when each is genuinely distinct and useful.",
-  "The user's own instructions beat any default next step: NEVER suggest an action they forbade, limited or postponed in this conversation, except as the INPUT row of their own go-ahead (for example if they said do not run it, never suggest running it; verify by reading instead).",
+  "The user's own instructions beat any default next step: NEVER suggest an action they forbade, limited or postponed in this conversation, except as the APPROVE row of their own go-ahead (for example if they said do not run it, never suggest running it; verify by reading instead).",
   "Never suggest fixing or extending something your own answer described as outside the scope of the latest request, pre-existing, or left over from an earlier turn: those are not follow-ups of this request.",
   "Scope gate, every prompt must: continue THIS conversation's latest request or an unresolved step of your last answer;",
   "stay inside this session's objective, project, files and side-effect boundary; still be needed (not done, not already running, not blocked on someone else).",
   "Never propose: cleanup, audits, deploys, PRs, restarts or cross-project work merely noticed on the way; anything learned only from memory or other sessions;",
-  "side effects (push, deploy, delete, send, publish) unless the user already authorized them, in this conversation or in their standing instructions, or the row is the INPUT row of their go-ahead (suggest review, dry-run or preview instead); vague prompts like continue or what next.",
+  "side effects (push, deploy, delete, send, publish) unless the user already authorized them, in this conversation or in their standing instructions, or the row is the APPROVE row of their go-ahead (suggest review, dry-run or preview instead); vague prompts like continue or what next.",
   "Each prompt: in the language of the user's latest request (with full diacritics where the language has them), imperative, at most 140 characters not counting file paths, complete and sendable verbatim,",
   "naming the exact object (write the full absolute path of any file from this conversation, never a bare name or a partial path); no placeholders, ellipses, quotes, backticks, brackets or URLs with a scheme. Phrase them independently so several can be sent together.",
 ].join("\n")
@@ -61,7 +61,7 @@ const MAX_AVOID = 10 // dismissed rows the model is told to avoid; each one ride
 const MAX_STARTERS = MAX_ITEMS // each needs a digit key
 const MAX_HELD = MAX_ITEMS - 1 // a new menu always has room for one row of its own
 // START marks one of the user's own opening prompts (/fu starters); it is never written by the model nor counted.
-const TAGS = { VERIFY: true, NEXT: true, HANDOFF: true, INPUT: true, ASK: true }
+const TAGS = { VERIFY: true, NEXT: true, HANDOFF: true, INPUT: true, APPROVE: true, ASK: true }
 
 // ---- UI language (2.0) -------------------------------------------------------------------------------------------
 // Every user-facing string, in English and Vietnamese. `/fu lang en|vi` pins one; `auto` (the default) follows the
@@ -70,7 +70,7 @@ const TAGS = { VERIFY: true, NEXT: true, HANDOFF: true, INPUT: true, ASK: true }
 const plural = (n, one, many) => n + " " + (n === 1 ? one : many)
 export const STRINGS = {
   en: {
-    tags: { VERIFY: "verify", NEXT: "next", HANDOFF: "handoff", INPUT: "answer", ASK: "question", START: "starter" },
+    tags: { VERIFY: "verify", NEXT: "next", HANDOFF: "handoff", INPUT: "answer", APPROVE: "approve", ASK: "question", START: "starter" },
     header: "↳ Suggested next — click a row to add it to the input box (several = one job, done in order)",
     headerRestored: (age) => "↳ Suggestions from last time, " + age + " — click a row to add it to the input box",
     headerStarters: "↳ Your starters — click a row to add it to the input box · /fu no 1 removes one",
@@ -185,7 +185,7 @@ export const STRINGS = {
     },
   },
   vi: {
-    tags: { VERIFY: "kiểm chứng", NEXT: "bước tiếp", HANDOFF: "bàn giao", INPUT: "trả lời", ASK: "hỏi thêm", START: "mở đầu" },
+    tags: { VERIFY: "kiểm chứng", NEXT: "bước tiếp", HANDOFF: "bàn giao", INPUT: "trả lời", APPROVE: "duyệt", ASK: "hỏi thêm", START: "mở đầu" },
     header: "↳ Gợi ý tiếp theo — bấm dòng để thêm vào ô nhập (nhiều dòng = làm trọn, theo thứ tự)",
     headerRestored: (age) => "↳ Gợi ý từ lần trước, " + age + " — bấm dòng để thêm vào ô nhập",
     headerStarters: "↳ Câu mở đầu của bạn — bấm dòng để thêm vào ô nhập · /fu no 1 để xóa một câu",
@@ -322,7 +322,7 @@ const L = () => STRINGS[currentLang()]
 // is shown with a ⚠ mark rather than dropped, so a step the user did ask for stays one click away. A click only drafts
 // text; Claude Code's permission prompts still apply when it runs.
 // Theme keys, not fixed colours: yellow and cyan text was close to unreadable on a light terminal.
-const TAG_COLORS = { VERIFY: "success", NEXT: "ide", HANDOFF: "merged", INPUT: "warning", ASK: "suggestion", START: "suggestion" }
+const TAG_COLORS = { VERIFY: "success", NEXT: "ide", HANDOFF: "merged", INPUT: "warning", APPROVE: "warning", ASK: "suggestion", START: "suggestion" }
 const DANGEROUS = new RegExp([
   "--force", "force[- ]?push", "push\\s+(-f|--force)", "reset\\s+--hard", "rm\\s+-rf", "drop\\s+(database|table|schema)",
   "\\btruncate\\b", "\\bformat\\s+[a-z]:", "\\bdel\\s+/[sq]", "\\bdeploy\\b.*\\bprod", "\\bprod(uction)?\\b.*\\b(deploy|delete|migrate|push)",
@@ -611,14 +611,14 @@ export function dropForbidden(items, forbidden, unaccented = []) {
   })
 }
 
-// "Do not deploy until I say so" is no ban of the answer that says so: the user keeps that word for themself, and an INPUT
-// row is that word. "No deploy this week" names no such moment and stays a ban, as does every other action in that prompt.
+// "Do not deploy until I say so" is no ban of the answer that says so: the user keeps that word for themself, and an
+// APPROVE row is that word. "No deploy this week" names no such moment and stays a ban, as does every other action in that prompt.
 const ME = "(?:tôi|mình|anh|chị)"
 const WORD_VI = `(?<!(?:kể cả|ngay cả|dù) )(?:khi|nếu|đến lúc|chờ|đợi)(?: nào)? ${ME}(?: (?:chưa|đã|có))? (?:nhắn|bảo|nói(?! chuyện)|duyệt|đồng ý|cho phép|xác nhận|ok)|chưa (?:được )?${ME} (?:duyệt|đồng ý|cho phép|xác nhận)|(?:chờ|đợi) lệnh|hỏi ${ME} trước`
 const WORD_EN = "(?:until|unless|before|without|only (?:when|if|after)) (?:i|my)(?:['’]ve| have| explicitly| first| give(?: you)?(?: the| my| an)?)* (?:say|said|tell|told|approved?|approval|confirm(?:ed)?|ok|okay|ask(?:ed)?|permission|go-ahead|sign off)|wait for my (?:approval|confirmation|ok|okay|go-ahead|word)|without asking me|ask me first"
 const ON_MY_WORD = new RegExp(`(?<!\\p{L})(?:${WORD_VI}|${WORD_EN}|${plain(WORD_VI)})(?!\\p{L})`, "iu")
 const ONLY_THAT = /^[^,;:]*[,;:]\s*(?:(?:chỉ|chi|và|va|and|but|please|only)\s+)?$/
-// The bans that hold for an INPUT row too. A verb is let off only when every sentence that bans it goes straight on to that
+// The bans that hold for an APPROVE row too. A verb is let off only when every sentence that bans it goes straight on to that
 // moment: in the same clause, or in a next one that says nothing else. When in doubt it stays a ban: that only costs a row.
 export function flatBans(text, isPlain = false) {
   const sentences = text.toLowerCase().split(/[!?\n]+|\.(?=\s|$)/).map((s) => [s, forbiddenVerbs(s, isPlain)])
@@ -871,8 +871,8 @@ export function budgetUserText(text) {
 // step, and must not ban every later commit the way the user's own words do. The model still reads the whole prompt.
 const ENDS_IN_CUE = new RegExp("(?<![\\p{L}\\p{M}])(?:không|khong|đừng|dung|cấm|do\\s+not|don['’]?t|never)\\s+" + HELP + "$", "iu")
 function ownWords() {
-  const rows = history.flatMap((h) => h.items.filter((it) => it.tag !== "START" && it.tag !== "INPUT").map((it) => normText(it.text).normalize("NFC")))
-    .sort((a, b) => b.length - a.length) // the longest match wins; a starter and an INPUT row are the user's own words
+  const rows = history.flatMap((h) => h.items.filter((it) => it.tag !== "START" && it.tag !== "INPUT" && it.tag !== "APPROVE").map((it) => normText(it.text).normalize("NFC")))
+    .sort((a, b) => b.length - a.length) // the longest match wins; a starter, an INPUT and an APPROVE row are the user's own words
   return recentUser.map((t) => t.split("\n").map((line) => {
     const text = normText(line.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, "")).normalize("NFC")
     // What the user typed around a row is theirs. A few words inside a sentence of theirs are no sent row.
@@ -925,7 +925,7 @@ function cleanLabel(raw) {
 // sentence, so a placeholder ("INPUT: [your choice] is fine") still drops the row.
 const LABEL = "[*_]*\\[((?:[^\\[\\]]|\\[[^\\[\\]]*\\])*)\\][*_]*\\s*"
 const SEPARATOR = "[:\uff1a|–—-]"
-const TAGGED = new RegExp("^\\s*(?:[-*•]|\\d+[.)])?\\s*[*_]*(VERIFY|NEXT|HANDOFF|INPUT|ASK)[*_]*\\s*(?:" + LABEL + SEPARATOR + "?|" + SEPARATOR + ")\\s*(?:\\*{1,2}|_{1,2})?\\s*(.+)$", "i")
+const TAGGED = new RegExp("^\\s*(?:[-*•]|\\d+[.)])?\\s*[*_]*(VERIFY|NEXT|HANDOFF|INPUT|APPROVE|ASK)[*_]*\\s*(?:" + LABEL + SEPARATOR + "?|" + SEPARATOR + ")\\s*(?:\\*{1,2}|_{1,2})?\\s*(.+)$", "i")
 const LATE_LABEL = new RegExp("^" + LABEL + SEPARATOR + "?\\s*(?=[\\p{Lu}/])", "u")
 export function parseLine(line) {
   const m = TAGGED.exec(String(line ?? ""))
@@ -1589,8 +1589,8 @@ function tuningHint(t) {
 // Whether a sent prompt carries every row of the menu. Someone who always takes every row is led on for as long as rows
 // keep coming, so the model has to know that this answer came out of its own menus.
 export function isWholeMenu(menu, submitted) {
-  const text = normText(submitted)
-  return menu.length > 0 && menu.every((it) => it.tag !== "START" && it.tag !== "ASK" && text.includes(normText(it.text)))
+  const text = normText(submitted), steps = menu.filter((it) => it.tag !== "APPROVE")
+  return steps.length > 0 && steps.every((it) => it.tag !== "START" && it.tag !== "ASK" && text.includes(normText(it.text)))
 }
 
 function roundsHint(n, hasOpen) {
@@ -1641,6 +1641,8 @@ export async function addToDraft($, parts, surface, alone) {
 // Add suggestions by index. One suggestion goes in as plain text; several go in as a numbered list so Claude
 // reads them as a set of tasks to do together.
 // `isAll`: Insert all was asked for, which the user's own opening line goes with even when the menu has one row.
+// What "all" means: an approval goes in only when it is picked by itself, never along with the rest.
+const whole = () => last.flatMap((it, i) => it.tag === "APPROVE" ? [] : [i])
 async function addIndexes($, indexes, surface, asGoal, isAll) {
   // A row already in the box is skipped; a checked row whose text has left the box (cleared, edited away) goes in again.
   const menu = last
@@ -1654,7 +1656,7 @@ async function addIndexes($, indexes, surface, asGoal, isAll) {
   // Someone who pasted their own line first does not need it, or the built-in one, again.
   const isLed = lead && draft.includes(normText(lead))
   if (asGoal) parts.unshift(goalStart())
-  else if (fresh.length === last.length && isWork() && (last.length > 1 || (isAll && lead)) && !isLed) parts.unshift(lead || L().doAll)
+  else if (whole().every((i) => fresh.includes(i)) && whole().length && isWork() && (whole().length > 1 || (isAll && lead)) && !isLed) parts.unshift(lead || L().doAll)
   const outcome = await addToDraft($, parts, surface, asGoal)
   if (outcome === "refused" || outcome === "no-box" || last !== menu) return outcome
   const counts = []
@@ -1679,7 +1681,7 @@ async function addIndexes($, indexes, surface, asGoal, isAll) {
 // A whole menu of steps can become one built-in /goal: Claude Code then goes on by itself until every step is accounted for.
 const goalStart = () => "/goal " + L().goalLead
 const isWork = () => last.length > 0 && !last.some((it) => it.tag === "ASK" || it.tag === "START")
-const canBeGoal = () => last.length > 1 && isWork()
+const canBeGoal = () => whole().length > 1 && isWork()
 
 // Rows picked by number from the keyboard: what the command answers, and whether the text went anywhere.
 async function takeRows($, picked, asGoal, isAll) {
@@ -1886,7 +1888,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     const own = ownWords()
     const bans = [forbiddenVerbs(own), forbiddenVerbs(own, true)]
     const flat = [flatBans(own), flatBans(own, true)]
-    keep("forbidden", items.filter((it) => dropForbidden([it], ...(it.tag === "INPUT" ? flat : bans)).length))
+    keep("forbidden", items.filter((it) => dropForbidden([it], ...(it.tag === "APPROVE" ? flat : bans)).length))
     // An open step passed this check when it was new, with the files of that turn, which this turn no longer knows.
     keep("offTopic", items.filter((it) => steps.includes(it) || dropOffTopic([it], latest, turnChecks).length))
     keep("unknown", dropUnknownCommands(items, known))
@@ -2222,10 +2224,12 @@ export function register(on, options) {
       return {}
     }
     if (!last.length) return { text: enabled ? L().noSuggestions + whyLine() : L().isOff }
-    if (word === "goal") return canBeGoal() ? (await takeRows($, last.map((_, i) => i), true)).reply : { text: L().goalNone }
-    const picked = pickIndexes(e.args, last.length)
+    if (word === "goal") return canBeGoal() ? (await takeRows($, whole(), true)).reply : { text: L().goalNone }
+    const isAll = /^(all|tất cả|tat ca)$/.test(word)
+    if (isAll && !whole().length && lead) { await addLead($); return {} } // only approvals: they are picked by number
+    const picked = isAll ? whole() : pickIndexes(e.args, last.length)
     if (!picked.length) return { text: L().usage(last.length, collapsed) }
-    return (await takeRows($, picked, false, /^(all|tất cả|tat ca)$/.test(word))).reply
+    return (await takeRows($, picked, false, isAll)).reply
   })
 
   // New prompt or new turn: yesterday's suggestions must not linger above the input box.
@@ -2353,17 +2357,18 @@ export function register(on, options) {
     // The person opened a subagent's transcript: these rows continue the main conversation, not that agent's.
     if (props.view && props.view.agentId) return theirs
     const cols = props.bodyColumns
+    const leadButton = (width) => Button({
+      key: "fu-lead",
+      hotkey: "0",
+      label: fit(T.leadAlone(lead), width),
+      plain: true,
+      onPress: async (press) => { await addLead($, press?.surface) },
+    })
     const past = historyNodes($, Text, Button, !last.length, cols)
     if (!last.length) {
       const done = noMenu?.why === "done" ? [Text({ color: "success", children: [fit(T.allDone, cols - 4)] })] : []
       const alone = isLeadAlone()
-        ? [Button({
-            key: "fu-lead",
-            hotkey: "0",
-            label: fit(T.leadAlone(lead), cols - (done.length ? 3 : 7)), // less "0: ", and the "[-]" mark on the first row
-            plain: true,
-            onPress: async (press) => { await addLead($, press?.surface) },
-          })]
+        ? [leadButton(cols - (done.length ? 3 : 7))] // less "0: ", and the "[-]" mark on the first row
         : []
       const lines = [...done, ...alone, ...past]
       return lines.length ? Box({ flexDirection: "column", children: [...lines, theirs] }) : theirs
@@ -2419,20 +2424,21 @@ export function register(on, options) {
     })
     // The "insert all" button follows the state of the rows: full colour while there is something to add,
     // "N còn lại" once some rows are used, and dim with a check mark (and a no-op press) once every row is in.
-    const remaining = last.length - used.size
-    const allDone = remaining <= 0
-    const all = last.length > 1 || (lead && isWork() && !allDone)
+    const steps = whole()
+    const remaining = steps.filter((i) => !used.has(i)).length
+    const allDone = !remaining
+    const all = !steps.length && lead ? [leadButton(cols - 3)] : steps.length > 1 || (steps.length && lead && isWork() && !allDone)
       ? [Button({
           key: "fu-all",
           hotkey: "0",
           label: fit(allDone
-            ? T.insertedAll(last.length)
-            : used.size
+            ? T.insertedAll(steps.length)
+            : remaining < steps.length
               ? T.insertRest(remaining)
-              : T.insertAll(last.length, Boolean(lead) && isWork()), cols - 3), // less the "0: " the engine draws for the hotkey
+              : T.insertAll(steps.length, Boolean(lead) && isWork()), cols - 3), // less the "0: " the engine draws for the hotkey
           plain: true,
           dimColor: allDone,
-          onPress: async (press) => { await addIndexes($, last.map((_, i) => i), press?.surface, false, true) },
+          onPress: async (press) => { await addIndexes($, whole(), press?.surface, false, true) },
         })]
       : []
     // Shown while the whole menu is still to be taken: a goal of half a menu would call the job finished too early.
@@ -2440,9 +2446,9 @@ export function register(on, options) {
       ? [Button({
           key: "fu-goal",
           hotkey: "9",
-          label: fit(T.goalAll(last.length), cols - 3),
+          label: fit(T.goalAll(steps.length), cols - 3),
           plain: true,
-          onPress: async (press) => { await addIndexes($, last.map((_, i) => i), press?.surface, true) },
+          onPress: async (press) => { await addIndexes($, whole(), press?.surface, true) },
         })]
       : []
     const hide = Button({

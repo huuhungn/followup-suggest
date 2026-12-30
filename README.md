@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.14.0.
+Version 2.15.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -41,6 +41,8 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   fix faults and gaps and make improvements you can give a concrete reason for; repeat until nothing worth doing is left.
   Leave what I postponed as it is. Ask only when I must decide something that cannot be undone. End with what you did, the
   proof, and what still waits for whom."
+- An `approve` row is the message that lets something happen, for example the "deploy" an answer asks you for. It goes into
+  the box only when you pick that row itself: Insert all, `0`, `9` and `/fu all` leave it out.
 - `9` (or `/fu goal`) puts the whole menu in as one built-in `/goal`: after you press Enter, Claude Code goes on by itself
   until every step is finished, not needed, or waiting for something only you can give. The goal also says to stop after
   8 turns, or after two turns that brought nothing new. Claude Code's own check decides when that is so; the mod counts
@@ -100,7 +102,7 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
     `[...]` (except a route segment such as `app/[id]/page.tsx`), is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
     "không push", also "don't ever push", "don't commit or push" and Vietnamese typed without accents) is dropped, except an
-    input row for an action you kept for your own word ("do not deploy until I say so"). A report such as "cannot check the log" or
+    approve row for an action you kept for your own word ("do not deploy until I say so"). A report such as "cannot check the log" or
     "merged without tests" forbids nothing. Limits inside a suggested row that you sent bind that row only (not in a prompt over 4000 characters, of which only parts are kept), unless it is an input
     row, which is your own decision. "Do not use …" is left to the model, which reads the whole prompt;
   - a verify row naming a file path that does not exist is dropped (up to six words after a space are tried as part

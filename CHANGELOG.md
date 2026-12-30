@@ -2,6 +2,12 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.15.0 (2026-12-30)
+
+- Changed: the message an answer asks for ("say 'deploy' to ship it") is now a row of its own kind, `approve`. Insert all,
+  `0`, `9` and `/fu all` leave it out, as "Send all" does in the T3 Code menu; before, pressing `0` out of habit put the
+  approval of something you held back into the box. In the same small test 4 of 4 menus had the row with that tag.
+
 ## 2.14.0 (2026-12-30)
 
 - New in the mod: when the answer tells you what to say for something to happen ("say 'deploy' to ship it"), the menu has
