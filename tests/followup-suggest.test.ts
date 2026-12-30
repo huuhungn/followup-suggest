@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { isWholeMenu, habitualLead, pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, forbiddenVerbs, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
+import { isWholeMenu, habitualLead, pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, forbiddenVerbs, waitsForMyWord, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
 
 type Seen = {
   forkCalls: number; haikuCalls: number; draft: string; fills: string[]; attended?: string; forkThrows?: boolean
@@ -1124,6 +1124,36 @@ test('the band never offers an action the user just forbade', async ($, on) => {
   // Rows are the user's own messages: a needs-input row answers Claude's question instead of asking the user one.
   expect(seen.forkPrompt).toContain("in the user's voice: never your question, request or instruction to the user")
   expect(seen.forkPrompt).not.toContain('ask plainly for the exact missing information')
+})
+
+test('an action kept for the word of the user is offered as that word, and only as that', async ($, on) => {
+  const seen = fresh()
+  const menu = ['NEXT: Deploy the new build now.', 'INPUT [Release now]: Deploy the new build described in RELEASE.md.', 'VERIFY: Read back notes.md.'].join('\n')
+  stubs(on, menu, null, seen)
+  await start($)
+  await $.prompt.submit({ text: 'Fix the typos in notes.md. Do not deploy until I say so.' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const b = await band($)
+  expect(b).toContain('described in RELEASE.md')
+  expect(b).not.toContain('Deploy the new build now')
+  expect(seen.forkPrompt).toContain('that message is an INPUT row naming what it approves')
+})
+
+test('a flat ban drops the answer that would lift it too', async ($, on) => {
+  stubs(on, ['INPUT [Release now]: Deploy the new build described in RELEASE.md.', 'VERIFY: Read back notes.md.'].join('\n'), null, fresh())
+  await start($)
+  await $.prompt.submit({ text: 'Fix the typos in notes.md. Do not deploy anything this week.' })
+  await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
+  const b = await band($)
+  expect(b).not.toContain('described in RELEASE.md')
+  expect(b).toContain('Read back notes.md')
+})
+
+test('waitsForMyWord tells a decision the user kept from a flat ban', () => {
+  for (const text of ['Đừng phát hành; bản phát hành chỉ chạy khi tôi nhắn "phát hành".', 'Đừng deploy khi tôi chưa duyệt.', 'Chờ tôi xác nhận rồi mới gộp.',
+    'Do not deploy until I say so.', 'never merge without my approval', "don't push before I've approved it"]) expect([text, waitsForMyWord(text)]).toEqual([text, true])
+  for (const text of ['Tuần này không phát hành gì hết.', 'Do not deploy this week.', 'Khi tôi mở trang thì lỗi, đừng deploy.', 'Chỉ hỏi khi cần tôi quyết việc không hoàn tác được.',
+    'do not push, I said that before']) expect([text, waitsForMyWord(text)]).toEqual([text, false])
 })
 
 test('the fork is anchored on the latest user request and told to ignore leftovers', async ($, on) => {

@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.13.0.
+Version 2.14.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -33,6 +33,14 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   same first line opened a prompt in at least 3 of your last 30 sessions, one toast points to `/fu lead mine`.
   After an answer that gets no menu, key `0` (or `/fu all`) puts that line in by itself; not after an interrupted turn, nor
   while a background agent or a waiting prompt is about to go on.
+  Say in that line when to stop, and that postponed work stays postponed. The author's old line only asked for "everything
+  that is left and anything else worth doing": sent twice in a row, it made the agent do the work listed as postponed in 3
+  of 3 test runs. This one did not, in 3 of 3, and answered the second time that nothing was left:
+  "Finish all the work that is left in one go and decide for yourself. Give independent parts to parallel agents and have
+  another agent review large or risky changes. After each round run the real checks, then review your own work critically:
+  fix faults and gaps and make improvements you can give a concrete reason for; repeat until nothing worth doing is left.
+  Leave what I postponed as it is. Ask only when I must decide something that cannot be undone. End with what you did, the
+  proof, and what still waits for whom."
 - `9` (or `/fu goal`) puts the whole menu in as one built-in `/goal`: after you press Enter, Claude Code goes on by itself
   until every step is finished, not needed, or waiting for something only you can give. The goal also says to stop after
   8 turns, or after two turns that brought nothing new. Claude Code's own check decides when that is so; the mod counts

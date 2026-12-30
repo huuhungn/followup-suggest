@@ -21,6 +21,7 @@ const RULES = [
   "the option you recommended, restated; when you recommended none, a row asking you to decide and carry out the option you judge best for that decision.",
   "Every line is a message the user sends to you, in the user's voice: never your question, request or instruction to the user (tell me, send me, type X then tell me).",
   "When only the user can do the next step (log in, reconnect, approve), write what they send after doing it (for example: Reconnected the server, rerun the check). When the answer is a fact only the user knows, output no line for it.",
+  "When your answer tells the user what to say or confirm for something to happen (say 'deploy' to ship it tonight), that message is an INPUT row naming what it approves, even for a side effect they held back: sending it is their approval.",
   "Answer NONE when the reply is self-contained: a factual answer, a finished explanation, a closed decision, or nothing safe remains.",
   "Answer DONE instead when the latest request asked for work, that work is finished, its result was checked, and nothing it needs is left. The user reads DONE as permission to stop, so when anything is unproven or open, write its line.",
   "Silence is correct. Never pad. One precise prompt beats three speculative ones. Offer several only when each is genuinely distinct and useful.",
@@ -609,6 +610,11 @@ export function dropForbidden(items, forbidden, unaccented = []) {
     return !starts.some((w) => verbs.includes(w) || unaccented.includes(plain(w)))
   })
 }
+
+// "Do not deploy until I say so" is no ban of the answer that says so: the user keeps that word for themself, and an INPUT
+// row is that word. "No deploy this week" names no such moment and stays a ban.
+const ON_MY_WORD = /(?<!\p{L})(?:(?:khi|nếu|chờ|đợi|trừ khi)(?: nào)? (?:tôi|mình|anh|chị)(?: (?:chưa|đã|có))? (?:nhắn|bảo|nói|duyệt|đồng ý|cho phép|xác nhận)|(?:until|unless|before|without|when|if|after) (?:i|my)(?:['’]ve| have| explicitly| first)? ?(?:say|said|tell|told|approved?|approval|confirm(?:ed)?|ok|okay|permission|go-ahead)|chưa được (?:tôi|mình) duyệt)(?!\p{L})/iu
+export const waitsForMyWord = (text) => ON_MY_WORD.test(text)
 
 // A NEXT/HANDOFF suggestion that works on an absolute path whose file name the latest request never mentions is a
 // leftover from an earlier turn (seen in a real session: the menu offered fixes for the previous task's files), unless
@@ -1858,7 +1864,8 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     if (epoch !== mine) return null // grounding is asynchronous too; forget/new prompts still invalidate it
     keep("checked", dropAlreadyChecked(items, turnChecks))
     const own = ownWords()
-    keep("forbidden", dropForbidden(items, forbiddenVerbs(own), forbiddenVerbs(own, true)))
+    const allowed = dropForbidden(items, forbiddenVerbs(own), forbiddenVerbs(own, true))
+    keep("forbidden", items.filter((it) => allowed.includes(it) || (it.tag === "INPUT" && waitsForMyWord(own))))
     // An open step passed this check when it was new, with the files of that turn, which this turn no longer knows.
     keep("offTopic", items.filter((it) => steps.includes(it) || dropOffTopic([it], latest, turnChecks).length))
     keep("unknown", dropUnknownCommands(items, known))
