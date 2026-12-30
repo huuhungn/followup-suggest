@@ -8,7 +8,7 @@ All notable changes to this project. Versions before 2.0 were private builds.
   that message as an answer row, as the T3 Code menu does since 2.13.0. In a small test (two such prompts, two runs each)
   4 of 4 menus had it, before 0 of 4.
 - Fixed: "do not deploy until I say so" removed that very answer from the menu, because it counted as a flat ban. The row
-  is now kept when you reserved that very action for yourself; "do not deploy this week" still removes it.
+  is now kept when you reserved that very action for yourself; "do not deploy this week" still removes it, and so does any doubt.
 - New in the T3 Code menu: the line saved with `/fu lead` is used when `FOLLOWUPS_LEAD` is not set, so one place changes
   both menus.
 - README: what to put in your own opening line, with a tested example.

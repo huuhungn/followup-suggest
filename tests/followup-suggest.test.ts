@@ -1,5 +1,5 @@
 import { expect, test } from 'claude-code/testing'
-import { isWholeMenu, habitualLead, pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, forbiddenVerbs, reservedVerbs, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
+import { isWholeMenu, habitualLead, pickSkills, knownCommandNames, dropUnknownCommands, cleanText, computeTuning, extractPaths, forbiddenVerbs, flatBans, dropForbidden, dropOffTopic, STRINGS, detectLang, parseLine, parsePrompts, cleanLine, existsTarget, isRisky, dropAlreadyChecked, displayWidth, addToDraft } from '../hooks/register.js'
 
 type Seen = {
   forkCalls: number; haikuCalls: number; draft: string; fills: string[]; attended?: string; forkThrows?: boolean
@@ -1149,15 +1149,20 @@ test('a flat ban drops the answer that would lift it too', async ($, on) => {
   expect(b).toContain('Read back notes.md')
 })
 
-test('reservedVerbs finds the bans that end with the word of the user, and no other', () => {
-  const reserved = (text: string) => reservedVerbs(text, forbiddenVerbs(text))
+test('flatBans lets off the bans that end with the word of the user, and no other', () => {
+  const reserved = (text: string) => forbiddenVerbs(text).filter((v: string) => !flatBans(text).includes(v))
   for (const [text, verbs] of [
     ['Đừng phát hành; bản phát hành chỉ chạy khi tôi nhắn "phát hành".', ['phát hành']], ['Đừng deploy khi tôi chưa duyệt.', ['deploy']],
     ['Do not deploy until I say so.', ['deploy']], ['Never merge without my approval.', ['merge']], ["Don't push before I've approved it.", ['push']],
     ['Tuần này không phát hành gì hết.', []], ['Do not deploy this week.', []], ['Khi tôi mở trang thì lỗi, đừng deploy.', []], ['Do not push, I said that before.', []],
     ['Do not deploy, even if I say so.', []], ['Đừng deploy kể cả khi tôi bảo.', []], ['When I say hello the bot crashes, do not deploy.', []],
     ['Do not deploy until I give you the ok.', ['deploy']], ["Do not push before I've explicitly approved it.", ['push']], ['Do not merge without asking me.', ['merge']],
-    ['Đừng deploy, chờ tôi duyệt.', ['deploy']], ['Đừng deploy khi chưa được anh duyệt.', ['deploy']], ['Đừng push tuần này, đừng deploy khi tôi chưa duyệt.', ['deploy']],
+    ['Đừng deploy tuần này, chỉ push khi tôi bảo.', []], ['Do not deploy this week, only push when I say so.', []], ['Đừng deploy tuần này, có gì hỏi tôi trước.', []],
+    ['Do not push, ask me first.', ['push']], ['Đừng deploy, chờ tôi duyệt.', ['deploy']], ['Đừng deploy khi chưa được anh duyệt.', ['deploy']], ['Đừng push tuần này, đừng deploy khi tôi chưa duyệt.', ['deploy']],
+    ['Do not deploy this week, and wait for my approval before deleting the branch.', []], ['Đừng deploy tuần này, chờ tôi duyệt rồi mới xóa nhánh.', []],
+    ['Do not push, but commit without asking me.', []], ['Đừng deploy, khi anh duyệt đơn hàng thì lỗi 500.', []], ['Đừng deploy khi tôi nói chuyện với khách.', []],
+    ['Do not deploy until I say so.\nDo not deploy this week.', []], ['Do not deploy to production this week. Do not deploy to staging until I say so.', []],
+    ['Do not deploy this week and do not merge until I say so.', ['merge']], ['Do not deploy this week or delete anything without asking me.', []],
     ['Do not deploy until I say so. Do not push this week.', ['deploy']], ['Đừng push tuần này. Đừng deploy khi tôi chưa duyệt.', ['deploy']],
   ] as [string, string[]][]) expect([text, reserved(text)]).toEqual([text, verbs])
 })
@@ -1165,7 +1170,8 @@ test('reservedVerbs finds the bans that end with the word of the user, and no ot
 test('a decision kept for the user is found in Vietnamese typed without accents', () => {
   const text = 'Khong deploy khi toi chua duyet. Dung push tuan nay.'
   expect(forbiddenVerbs(text, true)).toContain('deploy')
-  expect(reservedVerbs(text, forbiddenVerbs(text, true))).toEqual(['deploy'])
+  expect(flatBans(text, true)).not.toContain('deploy')
+  expect(flatBans('Khong deploy tuan nay, khi toi noi chuyen voi bot thi loi.', true)).toContain('deploy')
 })
 
 test('a decision kept for one action does not lift the ban of another', async ($, on) => {

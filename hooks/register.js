@@ -614,21 +614,26 @@ export function dropForbidden(items, forbidden, unaccented = []) {
 // "Do not deploy until I say so" is no ban of the answer that says so: the user keeps that word for themself, and an INPUT
 // row is that word. "No deploy this week" names no such moment and stays a ban, as does every other action in that prompt.
 const ME = "(?:tôi|mình|anh|chị)"
-const WORD_VI = `(?<!(?:kể cả|ngay cả|dù) )(?:khi|nếu|đến lúc|chờ|đợi)(?: nào)? ${ME}(?: (?:chưa|đã|có))? (?:nhắn|bảo|nói|duyệt|đồng ý|cho phép|xác nhận|ok)|chưa (?:được )?${ME} (?:duyệt|đồng ý|cho phép|xác nhận)|(?:chờ|đợi) lệnh|hỏi ${ME} trước`
+const WORD_VI = `(?<!(?:kể cả|ngay cả|dù) )(?:khi|nếu|đến lúc|chờ|đợi)(?: nào)? ${ME}(?: (?:chưa|đã|có))? (?:nhắn|bảo|nói(?! chuyện)|duyệt|đồng ý|cho phép|xác nhận|ok)|chưa (?:được )?${ME} (?:duyệt|đồng ý|cho phép|xác nhận)|(?:chờ|đợi) lệnh|hỏi ${ME} trước`
 const WORD_EN = "(?:until|unless|before|without|only (?:when|if|after)) (?:i|my)(?:['’]ve| have| explicitly| first| give(?: you)?(?: the| my| an)?)* (?:say|said|tell|told|approved?|approval|confirm(?:ed)?|ok|okay|ask(?:ed)?|permission|go-ahead|sign off)|wait for my (?:approval|confirmation|ok|okay|go-ahead|word)|without asking me|ask me first"
 const ON_MY_WORD = new RegExp(`(?<!\\p{L})(?:${WORD_VI}|${WORD_EN}|${plain(WORD_VI)})(?!\\p{L})`, "iu")
-// Those of the banned `verbs` that such a moment belongs to: named in the same clause, or in the one before it.
-export function reservedVerbs(text, verbs) {
-  const found = new Set()
-  for (const sentence of text.toLowerCase().split(/[.!?\n]+/)) {
-    const clauses = sentence.split(/[,;:]/)
-    clauses.forEach((clause, i) => {
-      if (!ON_MY_WORD.test(clause)) return
-      const named = (c = "") => verbs.filter((v) => (" " + c.split(/[^\p{L}]+/u).join(" ") + " ").includes(" " + v + " "))
-      for (const v of named(clause).length ? named(clause) : named(clauses[i - 1])) found.add(v)
-    })
+const ONLY_THAT = /^[^,;:]*[,;:]\s*(?:(?:chỉ|chi|và|va|and|but|please|only)\s+)?$/
+// The bans that hold for an INPUT row too. A verb is let off only when every sentence that bans it goes straight on to that
+// moment: in the same clause, or in a next one that says nothing else. When in doubt it stays a ban: that only costs a row.
+export function flatBans(text, isPlain = false) {
+  const sentences = text.toLowerCase().split(/[!?\n]+|\.(?=\s|$)/).map((s) => [s, forbiddenVerbs(s, isPlain)])
+  const keptForMe = (s, v) => {
+    const moment = ON_MY_WORD.exec(s)
+    const before = moment ? s.slice(0, moment.index) : "", at = before.lastIndexOf(v)
+    if (at < 0) return false
+    const between = before.slice(at + v.length)
+    if (!/[,;:]/.test(between)) return !/(?<!\p{L})(?:and|or|và|va|hoặc|hoac)(?!\p{L})/u.test(between)
+    return ONLY_THAT.test(between) && /^\P{L}*(?:(?:so|it|first|đã|da|nhé|nhe)\P{L}*)?$/u.test(s.slice(moment.index + moment[0].length))
   }
-  return [...found]
+  return forbiddenVerbs(text, isPlain).filter((v) => {
+    const banning = sentences.filter(([, verbs]) => verbs.includes(v))
+    return !banning.length || !banning.every(([s]) => keptForMe(s, v))
+  })
 }
 
 // A NEXT/HANDOFF suggestion that works on an absolute path whose file name the latest request never mentions is a
@@ -1880,7 +1885,7 @@ async function makeMenu($, answer, mine, debug, isAsk = false, open = null) {
     keep("checked", dropAlreadyChecked(items, turnChecks))
     const own = ownWords()
     const bans = [forbiddenVerbs(own), forbiddenVerbs(own, true)]
-    const flat = bans.map((verbs) => { const kept = reservedVerbs(own, verbs); return verbs.filter((v) => !kept.includes(v)) })
+    const flat = [flatBans(own), flatBans(own, true)]
     keep("forbidden", items.filter((it) => dropForbidden([it], ...(it.tag === "INPUT" ? flat : bans)).length))
     // An open step passed this check when it was new, with the files of that turn, which this turn no longer knows.
     keep("offTopic", items.filter((it) => steps.includes(it) || dropOffTopic([it], latest, turnChecks).length))

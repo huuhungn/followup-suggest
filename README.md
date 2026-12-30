@@ -100,8 +100,8 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
     `[...]` (except a route segment such as `app/[id]/page.tsx`), is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
     "không push", also "don't ever push", "don't commit or push" and Vietnamese typed without accents) is dropped, except an
-    input row for an action you kept for your own word ("do not deploy until I say so"). A report such as "cannot check the log" or "merged without tests" forbids nothing. Limits inside a suggested row that you
-    sent bind that row only (not in a prompt over 4000 characters, of which only parts are kept), unless it is an input
+    input row for an action you kept for your own word ("do not deploy until I say so"). A report such as "cannot check the log" or
+    "merged without tests" forbids nothing. Limits inside a suggested row that you sent bind that row only (not in a prompt over 4000 characters, of which only parts are kept), unless it is an input
     row, which is your own decision. "Do not use …" is left to the model, which reads the whole prompt;
   - a verify row naming a file path that does not exist is dropped (up to six words after a space are tried as part
     of the path);
