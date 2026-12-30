@@ -15,7 +15,7 @@ test("rows are checked before anything is shown", () => {
   assert.equal(problem({ rows: [row] }), null)
   assert.equal(problem({ rows: Array(MAX_ROWS).fill({ text: "x".repeat(MAX_TEXT) }) }), null)
   for (const bad of [undefined, {}, { rows: [] }, { rows: Array(MAX_ROWS + 1).fill(row) }, { rows: ["text"] }, { rows: [null] }, { rows: [{ text: "  " }] },
-    { rows: [{ text: "x".repeat(MAX_TEXT + 1) }] }, { rows: [{ text: "x", label: "x".repeat(MAX_LABEL + 1) }] }, { rows: [{ text: "x", label: 1 }] },
+    { rows: [{ text: "x".repeat(MAX_TEXT + 1) }] }, { rows: [{ text: "x", label: "x".repeat(MAX_LABEL + 1) }] }, { rows: [{ text: "x", label: 1 }] }, { rows: [{ text: "x", approval: "yes" }] },
     { rows: [{ text: "x\u{e0041}" }] }]) {
     assert.ok(problem(bad), JSON.stringify(bad)?.slice(0, 60))
     assert.equal(handle("tools/call", { name: "suggest_followups", arguments: bad }).isError, true)
@@ -75,6 +75,7 @@ async function openMenu(rows, lead) {
   await host({ method: "ui/notifications/tool-input", params: { arguments: { rows } } })
   return { $, host, sent: () => posted.filter((m) => m.method === "ui/message"),
     tick(i, isOn = true) { boxes()[i].checked = isOn; boxes()[i].on.change() },
+    key(event) { let isStopped = false; win.on.keydown({ key: "Enter", preventDefault() { isStopped = true }, ...event }); return isStopped },
     edit(text) { $("draft").value = text; $("draft").on.input() } }
 }
 const DO = ["Do A", "Do B", "Do C"].map((text) => ({ text }))
@@ -94,7 +95,52 @@ test("the page sends only what is in the box, and only on Send", async () => {
   assert.equal(sent().length, 2)
   await host({ id: sent()[1].id, result: {} })
   assert.equal($("status").textContent, "Sent")
+  assert.deepEqual($("rows").children.map((item) => item.children[0].children[2].textContent), ["Sent", "Sent", ""])
+  assert.equal($("send").textContent, "Send the rest (1)")
+  $("send").on.click()
+  assert.equal(sent()[2].params.content[0].text, "Do C")
+  await host({ id: sent()[2].id, result: {} })
   assert.equal($("send").hidden, true)
+  tick(0) // a sent row can go again
+  assert.deepEqual([$("send").hidden, $("send").textContent, $("draft").value], [false, "Send (1)", "Do A"])
+})
+
+test("with nothing ticked Send takes every row, and a refusal marks none as sent", async () => {
+  const { $, host, sent, tick } = await openMenu(DO, "Finish it all")
+  assert.deepEqual([$("send").hidden, $("send").disabled, $("send").textContent], [false, false, "Send all (4)"])
+  $("send").on.click()
+  assert.equal(sent()[0].params.content[0].text, "Finish it all\n1. Do A\n2. Do B\n3. Do C")
+  await host({ id: sent()[0].id, error: { message: "Declined by the user." } })
+  assert.equal($("status").textContent, "Not sent. ")
+  assert.equal($("send").textContent, "Send all (4)")
+  tick(1); tick(3)
+  assert.equal($("send").textContent, "Send (2)")
+  $("send").on.click()
+  await host({ id: sent()[1].id, result: {} })
+  assert.equal($("send").textContent, "Send the rest (3)") // the own line opens every message
+  $("send").on.click()
+  assert.equal(sent()[2].params.content[0].text, "Finish it all\n1. Do A\n2. Do C")
+  await host({ id: sent()[2].id, result: {} })
+  assert.equal($("send").hidden, true)
+  assert.equal((await openMenu(DO.slice(0, 1))).$("send").textContent, "Send")
+})
+
+test("a row that approves something goes only when it is ticked", async () => {
+  const { $, host, sent, tick } = await openMenu([...DO.slice(0, 2), { text: "Release it now", approval: true }], "Finish it all")
+  assert.equal($("rows").children[2].children[0].children[2].textContent, "Tick to approve")
+  assert.equal($("send").textContent, "Send all (3)")
+  $("send").on.click({ detail: 1 })
+  assert.equal(sent()[0].params.content[0].text, "Finish it all\n1. Do A\n2. Do B")
+  await host({ id: sent()[0].id, result: {} })
+  assert.equal($("send").hidden, true)
+  tick(2)
+  assert.deepEqual([$("send").hidden, $("draft").value], [false, "Release it now"])
+  const twice = await openMenu(DO)
+  twice.tick(0)
+  twice.$("send").on.click({ detail: 1 })
+  await twice.host({ id: twice.sent()[0].id, result: {} })
+  twice.$("send").on.click({ detail: 2 }) // the rest of a double click
+  assert.equal(twice.sent().length, 1)
 })
 
 test("after an edit a tick adds its line once and an untick takes it out", async () => {
@@ -157,23 +203,27 @@ test("the user's own line is a row of its own that opens the message", async () 
   assert.equal((await openMenu(DO)).$("rows").children.length, 3)
 })
 
-test("Ctrl+Enter in the box presses Send, Enter does not", async () => {
-  const { $, sent, tick } = await openMenu(DO)
+test("Ctrl+Enter anywhere in the menu presses Send once, Enter does not", async () => {
+  const { sent, tick, key } = await openMenu(DO)
   tick(0)
-  $("draft").on.keydown({ key: "Enter" })
-  $("draft").on.keydown({ key: "Enter", ctrlKey: true, isComposing: true })
+  assert.equal(key({}), false)
+  key({ ctrlKey: true, isComposing: true }); key({ ctrlKey: true, repeat: true })
   assert.equal(sent().length, 0)
-  $("draft").on.keydown({ key: "Enter", ctrlKey: true })
+  assert.equal(key({ ctrlKey: true }), true) // the focused button must not be pressed as well
   assert.equal(sent().length, 1)
   const mac = await openMenu(DO)
-  mac.tick(0)
-  mac.$("draft").on.keydown({ key: "Enter", metaKey: true })
+  mac.key({ metaKey: true }) // nothing ticked: only the button sends everything
+  assert.equal(mac.sent().length, 0)
+  mac.tick(0); mac.key({ metaKey: true })
   assert.equal(mac.sent().length, 1)
 })
 
-test("a call the server refused shows no menu", async () => {
-  const { $, host } = await openMenu(DO)
+test("a call the server refused shows no menu and sends nothing", async () => {
+  const { $, host, sent, tick, key } = await openMenu(DO)
   assert.equal($("menu").hidden, false)
+  tick(0)
   await host({ method: "ui/notifications/tool-result", params: { isError: true, content: [] } })
   assert.equal($("menu").hidden, true)
+  key({ ctrlKey: true })
+  assert.equal(sent().length, 0)
 })

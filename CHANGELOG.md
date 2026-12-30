@@ -2,6 +2,20 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.13.0 (2026-12-30)
+
+- New in the T3 Code menu: with nothing ticked the main button reads "Send all" and sends every row, your own line
+  included, in one press. Sent rows are marked and the button then offers the rest, so nothing goes twice by accident. The
+  app still asks you to confirm.
+- New: a row that approves something you held back, such as a release, reads "Tick to approve" and is never part of
+  "Send all"; you have to tick it.
+- Changed: Ctrl+Enter sends the ticked rows from anywhere in the menu, not only from the message box; ticked rows are
+  highlighted.
+- Changed: when the reply tells you what to say for something to happen ("say 'deploy' to ship it"), the agent offers that
+  message as a row, also while other work is still running. In the author's record 16 of 30 answered turns had no menu,
+  and some of those told the user what to type. In a small test (two such prompts, three runs each) the menu came up in 6
+  of 6 runs, before in 0 of 6; a factual question still gets none.
+
 ## 2.12.0 (2026-12-29)
 
 - Changed in the T3 Code menu: your own line (`FOLLOWUPS_LEAD`) is a row of its own at the end of every menu. You can send
