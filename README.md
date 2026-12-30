@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.14.0.
+Version 2.15.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -41,6 +41,9 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   fix faults and gaps and make improvements you can give a concrete reason for; repeat until nothing worth doing is left.
   Leave what I postponed as it is. Ask only when I must decide something that cannot be undone. End with what you did, the
   proof, and what still waits for whom."
+- An `approve` row is the message that lets something happen, for example the "deploy" an answer asks you for. It goes into
+  the box only when you pick that row itself: `/fu`, `/fu then all`, Insert all (`0`, `/fu all`) and the goal (`9`,
+  `/fu goal`) leave it out.
 - `9` (or `/fu goal`) puts the whole menu in as one built-in `/goal`: after you press Enter, Claude Code goes on by itself
   until every step is finished, not needed, or waiting for something only you can give. The goal also says to stop after
   8 turns, or after two turns that brought nothing new. Claude Code's own check decides when that is so; the mod counts
@@ -100,7 +103,7 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
     `[...]` (except a route segment such as `app/[id]/page.tsx`), is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
     "không push", also "don't ever push", "don't commit or push" and Vietnamese typed without accents) is dropped, except an
-    input row for an action you kept for your own word ("do not deploy until I say so"). A report such as "cannot check the log" or
+    approve row for an action you kept for your own word ("do not deploy until I say so"). A report such as "cannot check the log" or
     "merged without tests" forbids nothing. Limits inside a suggested row that you sent bind that row only (not in a prompt over 4000 characters, of which only parts are kept), unless it is an input
     row, which is your own decision. "Do not use …" is left to the model, which reads the whole prompt;
   - a verify row naming a file path that does not exist is dropped (up to six words after a space are tried as part
@@ -153,9 +156,9 @@ placeholder or a question, are not counted).
 
 | Command | What it does |
 |---|---|
-| `/fu` | Add row 1 to the input box. Without a menu it says why the last answer has none: a short answer, the model chose silence, the checks removed every row (and which), a background agent, manual mode, a usage limit nearly reached |
+| `/fu` | Add the first row that is no `approve` row to the input box. Without a menu it says why the last answer has none: a short answer, the model chose silence, the checks removed every row (and which), a background agent, manual mode, a usage limit nearly reached |
 | `/fu 2`, `/fu 1 3`, `/fu all` | Add rows to the input box. A row the mod already added (✓) whose text is still in the box is skipped; text you typed yourself is not recognised. When every chosen row is skipped, nothing happens. Ranges are not supported (`/fu 1-3` adds row 1) |
-| `/fu goal` | Put the whole menu into the empty input box as one `/goal` with a limit of 8 turns |
+| `/fu goal` | Put every step of the menu (no `approve` row) into the empty input box as one `/goal` with a limit of 8 turns |
 | `/fu then 1 3` | Do row 1 now, row 3 after it: row 1 goes into the input box, row 3 comes back at the top of the band after the next finished answer. `/fu then 3` only keeps row 3. `/fu then off` drops the kept rows; `/fu then` alone lists them |
 | `/fu no 2`, `/fu no 1 3` | Remove rows from the band and keep them out of later menus: the model is told about the last 10 dismissed rows, and a row that comes back word for word is dropped. `/fu no clear` forgets them. Applies to all sessions. On a starter it deletes the starter instead |
 | `/fu now` | Ask for a fresh menu for the last finished answer: the way to get suggestions in manual mode, or to ask again. A prompt sent meanwhile discards it; while a menu is still being written it only says so. A row already in the input box keeps its ✓ in the new menu |

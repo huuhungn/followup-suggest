@@ -1128,7 +1128,7 @@ test('the band never offers an action the user just forbade', async ($, on) => {
 
 test('an action kept for the word of the user is offered as that word, and only as that', async ($, on) => {
   const seen = fresh()
-  const menu = ['NEXT: Deploy the new build now.', 'INPUT [Release now]: Deploy the new build described in RELEASE.md.', 'VERIFY: Read back notes.md.'].join('\n')
+  const menu = ['NEXT: Deploy the new build now.', 'APPROVE [Release now]: Deploy the new build described in RELEASE.md.', 'VERIFY: Read back notes.md.'].join('\n')
   stubs(on, menu, null, seen)
   await start($)
   await $.prompt.submit({ text: 'Fix the typos in notes.md. Do not deploy until I say so.' })
@@ -1136,11 +1136,11 @@ test('an action kept for the word of the user is offered as that word, and only 
   const b = await band($)
   expect(b).toContain('described in RELEASE.md')
   expect(b).not.toContain('Deploy the new build now')
-  expect(seen.forkPrompt).toContain('that message is an INPUT row naming what it approves')
+  expect(seen.forkPrompt).toContain('that message is an APPROVE row naming what it approves')
 })
 
 test('a flat ban drops the answer that would lift it too', async ($, on) => {
-  stubs(on, ['INPUT [Release now]: Deploy the new build described in RELEASE.md.', 'VERIFY: Read back notes.md.'].join('\n'), null, fresh())
+  stubs(on, ['APPROVE [Release now]: Deploy the new build described in RELEASE.md.', 'VERIFY: Read back notes.md.'].join('\n'), null, fresh())
   await start($)
   await $.prompt.submit({ text: 'Fix the typos in notes.md. Do not deploy anything this week.' })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
@@ -1175,7 +1175,7 @@ test('a decision kept for the user is found in Vietnamese typed without accents'
 })
 
 test('a decision kept for one action does not lift the ban of another', async ($, on) => {
-  stubs(on, ['INPUT [Release now]: Deploy the new build described in RELEASE.md.', 'INPUT [Push]: Push the branch with notes.md.'].join('\n'), null, fresh())
+  stubs(on, ['APPROVE [Release now]: Deploy the new build described in RELEASE.md.', 'APPROVE [Push]: Push the branch with notes.md.'].join('\n'), null, fresh())
   await start($)
   await $.prompt.submit({ text: 'Do not push anything this week.' })
   await $.turn.complete({ answer: ANSWER, durationMs: 1000 })
@@ -4160,6 +4160,58 @@ test('a first line sent in three sessions is offered once as the opening line, a
   await fu($, 'lead off')
   await fu($, 'forget all')
   expect((await fu($, 'lead mine')).text).toContain('chưa thấy câu mở đầu nào')
+})
+
+test('an approval goes in only by its own number, never with Insert all or the goal', async ($, on) => {
+  const seen = fresh()
+  const approval = 'APPROVE [Release]: release it now'
+  stubs(on, ['VERIFY: Run the tests again\nNEXT: Read the diff of the config\n' + approval, approval, 'NEXT: Read the diff of the config\n' + approval], null, seen)
+  await start($)
+  await fu($, 'lead ' + LEAD)
+  await answered($)
+  expect(await band($)).toContain('release it now')
+  expect((await buttonsOf($))['fu-all'].label).toContain('2')
+  await fu($, 'all')
+  expect(await band($)).not.toContain('Đã thêm hết 3') // the approval is not in the box
+  expect(seen.draft).toBe(LEAD + '\n1. Run the tests again\n2. Read the diff of the config')
+  await fu($, '3')
+  expect(seen.draft).toContain('release it now')
+  seen.draft = ''
+  await fu($, 'goal')
+  expect(seen.draft).toContain('Run the tests again')
+  expect(seen.draft).not.toContain('release it now')
+  await send($, 'ok')
+  seen.draft = ''
+  await answered($) // a menu of nothing but an approval: 0 is the own line by itself
+  expect((await buttonsOf($))['fu-all']).toBeUndefined()
+  expect((await buttonsOf($))['fu-lead'].hotkey).toBe('0')
+  expect(await band($)).not.toContain('Đã thêm hết')
+  expect((await fu($, '')).text).toContain('/fu 1')
+  expect(seen.draft).toBe('')
+  await fu($, 'all')
+  expect(seen.draft).toBe(LEAD)
+  await send($, 'ok')
+  seen.draft = ''
+  await answered($) // one step and an approval: the step alone
+  expect((await buttonsOf($))['fu-goal']).toBeUndefined()
+  await fu($, 'all')
+  expect(seen.draft).toBe(LEAD + '\nRead the diff of the config')
+})
+
+test('/fu and /fu then all pass over an approval on top, and a number still takes it', async ($, on) => {
+  const seen = fresh()
+  stubs(on, 'APPROVE: release it now\nVERIFY: Run the tests again\nNEXT: Read the diff of the config', null, seen)
+  await start($)
+  await answered($)
+  await fu($, '')
+  expect(seen.draft).toBe('Run the tests again')
+  await send($, seen.draft)
+  seen.draft = ''
+  await answered($)
+  await fu($, 'then all')
+  expect(seen.draft).toBe('Run the tests again')
+  await fu($, '1')
+  expect(seen.draft).toContain('release it now')
 })
 
 test('/fu lead mine finds the line in a session that has saved nothing yet, and a starter is no opening line', async ($, on) => {
