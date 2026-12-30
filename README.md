@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.13.0.
+Version 2.14.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -33,6 +33,14 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   same first line opened a prompt in at least 3 of your last 30 sessions, one toast points to `/fu lead mine`.
   After an answer that gets no menu, key `0` (or `/fu all`) puts that line in by itself; not after an interrupted turn, nor
   while a background agent or a waiting prompt is about to go on.
+  Say in that line when to stop, and that postponed work stays postponed. The author's old line only asked for "everything
+  that is left and anything else worth doing": sent twice in a row, it made the agent do the work listed as postponed in 6
+  of 6 test runs on two small projects. This one (tested in Vietnamese) did so in 0 of 6:
+  "Finish all the work that is left in one go and decide for yourself. Give independent parts to parallel agents and have
+  another agent review large or risky changes. After each round run the real checks, then review your own work critically:
+  fix faults and gaps and make improvements you can give a concrete reason for; repeat until nothing worth doing is left.
+  Leave what I postponed as it is. Ask only when I must decide something that cannot be undone. End with what you did, the
+  proof, and what still waits for whom."
 - `9` (or `/fu goal`) puts the whole menu in as one built-in `/goal`: after you press Enter, Claude Code goes on by itself
   until every step is finished, not needed, or waiting for something only you can give. The goal also says to stop after
   8 turns, or after two turns that brought nothing new. Claude Code's own check decides when that is so; the mod counts
@@ -91,9 +99,9 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   - a row longer than 160 characters (file paths not counted) or 500 characters in all, or containing `...`, `…` or
     `[...]` (except a route segment such as `app/[id]/page.tsx`), is dropped;
   - a row whose first two words include an action you forbade in one of your last 4 prompts ("do not run", "never push",
-    "không push", also "don't ever push", "don't commit or push" and Vietnamese typed without accents) is dropped. A
-    report such as "cannot check the log" or "merged without tests" forbids nothing. Limits inside a suggested row that you
-    sent bind that row only (not in a prompt over 4000 characters, of which only parts are kept), unless it is an input
+    "không push", also "don't ever push", "don't commit or push" and Vietnamese typed without accents) is dropped, except an
+    input row for an action you kept for your own word ("do not deploy until I say so"). A report such as "cannot check the log" or
+    "merged without tests" forbids nothing. Limits inside a suggested row that you sent bind that row only (not in a prompt over 4000 characters, of which only parts are kept), unless it is an input
     row, which is your own decision. "Do not use …" is left to the model, which reads the whole prompt;
   - a verify row naming a file path that does not exist is dropped (up to six words after a space are tried as part
     of the path);
@@ -201,9 +209,10 @@ command: node
 args:    /path/to/followup-suggest/mcp-app/server.mjs
 ```
 
-Optional: the environment variable `FOLLOWUPS_LEAD` is your own opening line (up to 500 characters), the counterpart of
-`/fu lead`. It is the last row of every menu: tick it alone, with some rows or with "Select all", and it opens the
-message; "Send all" and "Send the rest" always include it. Ctrl+Enter (Cmd+Enter) anywhere in the menu sends the ticked rows.
+Your own opening line, saved with `/fu lead` in a terminal, is used here too, from the next menu on. The environment variable
+`FOLLOWUPS_LEAD` replaces it (up to 500 characters; empty for none). It is the last row of every menu: tick it alone, with
+some rows or with "Select all", and it opens the message; "Send all" and "Send the rest" always include it. Ctrl+Enter
+(Cmd+Enter) anywhere in the menu sends the ticked rows.
 
 - It needs an app that renders MCP Apps, and Claude Code 2.1.301 or newer. T3 Code renders them for Codex threads too.
   Do not add the server elsewhere: the agent would be told that a menu is on screen when there is none.

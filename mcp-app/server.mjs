@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Follow-up menu for hosts that render MCP Apps (T3 Code): one tool the agent calls, one page that shows its rows.
 // Plain JSON-RPC over stdio, one message per line; no dependencies.
-import { readFileSync, realpathSync } from "node:fs"
+import { readFileSync, readdirSync, realpathSync, statSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 
@@ -73,6 +75,19 @@ export function problem(args) {
   return null
 }
 
+/** The user's own opening line: FOLLOWUPS_LEAD when it is set (empty = none), else the one saved with `/fu lead`. */
+export function ownLine(env = process.env) {
+  if (env.FOLLOWUPS_LEAD !== undefined) return env.FOLLOWUPS_LEAD.slice(0, MAX_LEAD)
+  try {
+    // The mod's store is a file of Claude Code's own, named after how the mod was installed: the latest one is in use.
+    const dir = join(env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"), "plugins", "store")
+    const [file] = readdirSync(dir).filter((name) => /^followup-suggest_.*\.json$/.test(name)).map((name) => join(dir, name))
+      .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)
+    const { lead } = JSON.parse(readFileSync(file, "utf8"))
+    return typeof lead === "string" ? lead.slice(0, MAX_LEAD) : ""
+  } catch { return "" } // no mod, or a store of another shape: a menu without that row
+}
+
 class RpcError extends Error {
   constructor(code, message) { super(message); this.code = code }
 }
@@ -99,8 +114,8 @@ export function handle(method, params) {
     case "resources/templates/list": return { resourceTemplates: [] }
     case "resources/read": {
       if (params?.uri !== URI) throw new RpcError(-32002, "Unknown resource: " + params?.uri)
-      // The user's own opening line, the counterpart of `/fu lead`. Written into a script: "<" must not close it.
-      const lead = JSON.stringify((process.env.FOLLOWUPS_LEAD ?? "").slice(0, MAX_LEAD)).replaceAll("<", "\\u003c")
+      // Written into a script: "<" must not close it.
+      const lead = JSON.stringify(ownLine()).replaceAll("<", "\\u003c")
       const text = readFileSync(new URL("./menu.html", import.meta.url), "utf8").replace('LEAD = ""', () => "LEAD = " + lead)
       return { contents: [{ uri: URI, mimeType: "text/html;profile=mcp-app", text, _meta: { ui: { permissions: { clipboardWrite: {} } } } }] }
     }
