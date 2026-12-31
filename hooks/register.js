@@ -344,11 +344,17 @@ const DANGEROUS_CASED = /\bDELETE\s+FROM\b/
 // read the log on production", "is it deployed yet") or from a file named deploy-x.sh. So those words are taken out first:
 // file names, unless the row runs the file, and actions told as a time or as done. What is left is matched loosely, since
 // a mark too many is better than one too few.
-const ON_PRODUCTION = /\bdeploy\b.*\bprod|\bprod(uction)?\b.*\b(deploy|delete|migrate|push)|(đẩy|deploy|triển khai)\s+([^,;]{0,60}\slên\s+|lên\s+)?(production|prod)/i
+const ON_PRODUCTION = new RegExp([
+  "\\bdeploy\\b.*\\bprod", "\\bprod(uction)?\\b.*\\b(deploy|delete|migrate|push)",
+  "(đẩy|đưa|deploy|triển khai)\\s+([^,;]{0,60}\\slên\\s+|lên\\s+)?(production|prod)",
+  // The order that follows "after the deploy": the words above are gone by then.
+  "\\b(migrate|push)\\s+(on|to|trên|lên)\\s+prod", "\\b(promote|run\\s+(the\\s+)?migrations?|delete\\s+(the|all|old))\\s[^,;]*\\bprod", "(xóa|xoá)\\s[^,;]*\\strên\\s+prod",
+].join("|"), "i")
 const ACTION = "(?:deploy|migrate|push|đẩy|triển khai)\\p{L}*"
 const DONE_ACTION = new RegExp("(?<!\\p{L})(?:(?:sau|khi|đã|đã được|log|(?:after|once|when|until|since)(?:\\s+(?:the|you|we|I))?|was|were|been)\\s+" + ACTION +
-  "|(?:khi|sau|after|once|when)\\s[^,;]*?" + ACTION + "(?=[^,;]*\\s(?:xong|done|finish\\p{L}*|complete\\p{L}*)(?!\\p{L})))", "giu")
-const RUNS_NEXT = /(?<!\p{L})(run|execute|start|chạy)\s+$/iu
+  // "When the deploy is done", but not "when CI is green deploy it and tell me when done".
+  "|(?:khi|sau|after|once|when)\\s[^,;]*?" + ACTION + "(?=(?:(?!\\s(?:and|then|when|until|rồi|và|khi)\\s)[^,;])*\\s(?:xong|done|finish\\p{L}*|complete\\p{L}*)(?!\\p{L})))", "giu")
+const RUNS_NEXT = /(?<!\p{L})(run|rerun|execute|start|trigger|using|via|with|chạy|kích hoạt|dùng|bằng|bash|sh|pwsh|powershell|python3?|node)\s+((the|lại|script|file|workflow|-\w+)\s+)*["'`]?$/iu
 function actsOnProduction(text) {
   const files = new RegExp(PATH_RE.source + "|[\\w./\\\\-]+\\.(?:sh|ps1|cmd|bat|py|[cm]?js|ts|ya?ml|md)\\b", "g")
   const left = text.normalize("NFC").replace(files, (name, at, all) => RUNS_NEXT.test(all.slice(0, at)) ? name : "")
