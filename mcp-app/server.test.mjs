@@ -35,6 +35,8 @@ test("the tool points at a page the server can serve", () => {
   // Rows are written by a model: they may only reach the page as text.
   assert.doesNotMatch(page.text, /innerHTML|insertAdjacentHTML|document\.write/)
   assert.doesNotMatch(page.text, /https?:\/\//) // self-contained
+  const { version } = JSON.parse(readFileSync(new URL("../.claude-plugin/plugin.json", import.meta.url), "utf8"))
+  assert.ok(page.text.includes(`VERSION = "${version}"`)) // pointing at the title tells which version a thread runs
   assert.throws(() => handle("resources/read", { uri: "ui://other" }), /Unknown resource/)
 })
 
@@ -174,6 +176,7 @@ test("the user's own line is a row of its own that opens the message", async () 
   const lead = 'Finish it all, "in one go" </script><b>', own = lead + " $& $`"
   const { $, tick, edit } = await openMenu(DO, own + "\u200b")
   assert.equal($("rows").children.length, 4)
+  assert.match($("title").title, /^followup-suggest \d+\.\d+\.\d+$/)
   tick(0); tick(1); tick(2)
   assert.ok(!$("draft").value.includes("Finish it all"))
   tick(3)

@@ -116,7 +116,8 @@ export function handle(method, params) {
       if (params?.uri !== URI) throw new RpcError(-32002, "Unknown resource: " + params?.uri)
       // Written into a script: "<" must not close it.
       const lead = JSON.stringify(ownLine()).replaceAll("<", "\\u003c")
-      const text = readFileSync(new URL("./menu.html", import.meta.url), "utf8").replace('LEAD = ""', () => "LEAD = " + lead)
+      const text = readFileSync(new URL("./menu.html", import.meta.url), "utf8")
+        .replace('LEAD = ""', () => "LEAD = " + lead).replace('VERSION = ""', () => "VERSION = " + JSON.stringify(version))
       return { contents: [{ uri: URI, mimeType: "text/html;profile=mcp-app", text, _meta: { ui: { permissions: { clipboardWrite: {} } } } }] }
     }
     default: throw new RpcError(-32601, "Method not found: " + method)

@@ -1,6 +1,6 @@
 # followup-suggest
 
-Version 2.15.0.
+Version 2.16.0.
 
 A [Claude Code](https://code.claude.com) mod that suggests what to ask next. After a substantial answer it shows 0 to 5
 follow-up prompts in a band right above the input box. Click a row to add that prompt to your draft, review it, press
@@ -65,7 +65,7 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   subagent the main conversation started is still working: its report starts a new turn, and that turn gets the menu.
 - No model call is made either when you typed a prompt while the turn was running and it waits to start the next turn:
   that turn would clear the menu at once, and Claude Code holds the waiting prompt until the mod's model call returns
-  (about two seconds). The next turn gets its menu. A prompt the running turn takes in between tool calls does not count.
+  (4.7 seconds on average in the author's record). The next turn gets its menu. A prompt the running turn takes in between tool calls does not count.
 - A turn that a notification starts (a background command that ended, a scheduled prompt) keeps the menu on screen. The
   model is told which rows are still there: it repeats the open ones as they are, drops what is done and adds what is
   new, or leaves the menu alone. A repeated row is counted once, and a band you hid stays hidden unless there is a new row.
@@ -122,9 +122,11 @@ Claude Code's own dim prompt suggestion (accepted with Tab) keeps working; this 
   `reset --hard`, `rm -rf` in any spelling, `Remove-Item -Recurse`, `git clean -f`, discarding uncommitted work
   (`git checkout -- .`, `git restore <path>`, `git stash drop|clear`), force branch deletes, pipe-to-shell (`curl … | sh`), `npm publish`,
   `gh pr merge`, `DROP TABLE`, `DELETE FROM`, `TRUNCATE`, `terraform destroy`, `kubectl delete` and production deploys.
-  It is a word list, so a harmless row that only mentions these words can be marked too. The mark is display only: the
-  text added to the input box has no mark, and Claude Code's permission prompts still apply when it runs. Whether such a
-  step is suggested at all is left to the model rules (side effects only when you already asked for them).
+  A deploy that a check only waits for ("after the deploy, read the log on production") and a file named after one are
+  not marked. It is a word list, so a harmless row that only mentions these words can still be marked. The mark is
+  display only: the text added to the input box has no mark, and Claude Code's permission prompts still apply when it
+  runs. Whether such a step is suggested at all is left to the model rules (side effects only when you already asked
+  for them).
 - Rows can be skills or slash commands (for example `/code-review`): up to 25 non-built-in commands that match your
   request and the end of the answer are described to the model.
 - Untagged lines from the model count as **next**.
@@ -225,7 +227,7 @@ some rows or with "Select all", and it opens the message; "Send all" and "Send t
 - Cost: the tool's description in every session, and one more model step in a turn that shows a menu.
 - The menu forgets ticks, edits and what you sent when the app loads it again, for example when you reopen the thread.
 - After an update, a thread that is already open keeps the old tool until the app starts its session again; new threads get
-  the new one. To see which version a thread uses, compare the start time of its `server.mjs` process with the update.
+  the new one. Point at the menu's title to see which version a thread uses.
 - An app cannot write into T3 Code's message box; that is why the menu has its own.
 
 ## Self-tuning

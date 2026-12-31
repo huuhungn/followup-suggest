@@ -2364,6 +2364,21 @@ test('a one-row menu does not offer /fu 1 3 or /fu all in its footer', async ($,
   expect(one).not.toContain('/fu all')
 })
 
+test('acting on production is marked, a check that waits for a deploy or names a deploy script is not', () => {
+  const risky = ['Deploy bản này lên production', 'Deploy v0.7.11 to production', 'Đẩy bản này lên production', 'Triển khai lên prod', 'After the tests pass, deploy to prod',
+    'Khi CI xanh thì deploy v2.1 lên production', 'On production, delete the old rows', 'Trên production chạy migrate cho bảng orders', 'After the deploy to production, push the tag',
+    'Deploy web, api, worker to prod', 'Deploy to staging, then production', 'Trên production, sao lưu trước, rồi migrate', 'SSH to production, stop the worker, delete /var/data',
+    'Once CI is green deploy v2.1 to production', 'Cho phép được deploy production ngay tối nay', 'Production needs to be migrated', 'Đẩy lên production'.normalize('NFD'),
+    'Run C:/ops/deploy.ps1 -Env production', 'Chạy /opt/app/deploy-prod.sh --env production', 'Run scripts/deploy.sh for production']
+  const safe = ['Sau deploy v0.7.11, thử trên production bộ chọn Màn', 'Khi lệnh nền deploy v0.7.11 xong, đọc /health, Error Log production và báo kết quả',
+    'Sau deploy v0.7.12, đọc /health, Error Log và migrate production rồi báo', 'Kiểm tra production xem erp v0.7.25 đã deploy chưa',
+    'Đọc lại log lúc 19:15, báo đã deploy chưa và /health production đúng SHA',
+    'Sửa C:\\ops\\lark-prod\\deploy-0725-ro.sh để đọc /health đúng', 'Edit deploy-x.sh so it prints the production SHA', 'After the deploy, read the error log on production',
+    'Once you deploy to production, check the health page', 'Check whether production was deployed today', 'When the v2 deploy is done, check production']
+  for (const t of risky) expect([t, isRisky(t)]).toEqual([t, true])
+  for (const t of safe) expect([t, isRisky(t)]).toEqual([t, false])
+})
+
 test('discarding uncommitted work is marked, safe checkout/restore/stash commands are not', () => {
   const risky = ['Chạy git checkout -- . để bỏ mọi thay đổi', 'Run git checkout . to start over', 'Run git restore src/app.ts', 'Run git restore .', 'Run git stash drop', 'Run git stash clear']
   const safe = ['Run git checkout -b feature/login', 'Run git checkout main', 'Run git restore --staged src/app.ts', 'Run git stash list', 'Run git stash pop', 'Restore the deleted test from the last commit']
