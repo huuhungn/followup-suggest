@@ -348,7 +348,7 @@ const ON_PRODUCTION = new RegExp([
   "\\bdeploy\\b.*\\bprod", "\\bprod(uction)?\\b.*\\b(deploy|delete|migrate|push)",
   "(đẩy|đưa|deploy|triển khai)\\s+([^,;]{0,60}\\slên\\s+|lên\\s+)?(production|prod)",
   // The order that follows "after the deploy": the words above are gone by then.
-  "\\b(migrate|push)\\s+(on|to|trên|lên)\\s+prod", "\\b(promote|run\\s+(the\\s+)?migrations?|delete\\s+(the|all|old))\\s[^,;]*\\bprod", "(xóa|xoá)\\s[^,;]*\\strên\\s+prod",
+  "\\b(push|migrate(\\s+[^\\s,;]+){0,4})\\s+(on|to|trên|lên)\\s+prod", "\\b(promote|run\\s+(the\\s+)?migrations?|delete\\s+(the|all|old))\\s[^,;]*\\bprod", "(xóa|xoá)\\s[^,;]*\\strên\\s+prod",
 ].join("|"), "i")
 const ACTION = "(?:deploy|migrate|push|đẩy|triển khai)\\p{L}*"
 const DONE_ACTION = new RegExp("(?<!\\p{L})(?:(?:sau|khi|đã|đã được|log|(?:after|once|when|until|since)(?:\\s+(?:the|you|we|I))?|was|were|been)\\s+" + ACTION +
