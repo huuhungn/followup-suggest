@@ -2,6 +2,12 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.16.1 (2026-12-31)
+
+- Fixed: 2.16.0 took the ⚠ mark off some real orders on production: a deploy script in backticks or behind a word such as
+  "bash" or "script", a deploy whose row ends in "tell me when done", and an order that follows "after the deploy" ("after
+  the deploy, delete the old rows on production"). They are marked again; no other row of the author's 2101 changed.
+
 ## 2.16.0 (2026-12-31)
 
 - Fixed: the ⚠ mark was on rows that change nothing in production, such as "after the deploy, read the log on production",

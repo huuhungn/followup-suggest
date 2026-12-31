@@ -2369,12 +2369,19 @@ test('acting on production is marked, a check that waits for a deploy or names a
     'Khi CI xanh thì deploy v2.1 lên production', 'On production, delete the old rows', 'Trên production chạy migrate cho bảng orders', 'After the deploy to production, push the tag',
     'Deploy web, api, worker to prod', 'Deploy to staging, then production', 'Trên production, sao lưu trước, rồi migrate', 'SSH to production, stop the worker, delete /var/data',
     'Once CI is green deploy v2.1 to production', 'Cho phép được deploy production ngay tối nay', 'Production needs to be migrated', 'Đẩy lên production'.normalize('NFD'),
-    'Run C:/ops/deploy.ps1 -Env production', 'Chạy /opt/app/deploy-prod.sh --env production', 'Run scripts/deploy.sh for production']
+    'Run C:/ops/deploy.ps1 -Env production', 'Chạy /opt/app/deploy-prod.sh --env production', 'Run scripts/deploy.sh for production',
+    'Run `scripts/deploy.sh` for production', 'Chạy lại script deploy-prod.sh', 'Run bash scripts/deploy.sh production', 'Trigger the deploy.yml workflow for production', 'Release v2.1 to production with scripts/deploy.sh',
+    'Khi CI xanh thì deploy production rồi báo khi xong', 'Once CI is green deploy to production and tell me when done',
+    'After the deploy, delete the old rows on production', 'After the deploy, run the migrations on production', 'After deploy to staging, push to production', 'After you deploy to staging, promote it to production',
+    'Sau khi deploy staging, chạy migrate trên production', 'Sau khi deploy xong, xoá bảng cũ trên production', 'Đã deploy staging ổn, đưa lên production luôn',
+    'Sau khi backup xong, migrate database trên production']
   const safe = ['Sau deploy v0.7.11, thử trên production bộ chọn Màn', 'Khi lệnh nền deploy v0.7.11 xong, đọc /health, Error Log production và báo kết quả',
     'Sau deploy v0.7.12, đọc /health, Error Log và migrate production rồi báo', 'Kiểm tra production xem erp v0.7.25 đã deploy chưa',
     'Đọc lại log lúc 19:15, báo đã deploy chưa và /health production đúng SHA',
     'Sửa C:\\ops\\lark-prod\\deploy-0725-ro.sh để đọc /health đúng', 'Edit deploy-x.sh so it prints the production SHA', 'After the deploy, read the error log on production',
-    'Once you deploy to production, check the health page', 'Check whether production was deployed today', 'When the v2 deploy is done, check production']
+    'Once you deploy to production, check the health page', 'Check whether production was deployed today', 'When the v2 deploy is done, check production', 'Sửa `deploy-prod.sh` để in SHA', 'Read deploy.yml and explain the production job',
+    'Kiểm tra push notification trên production', 'Check the delete button on production', 'Sau khi deploy xong, kiểm tra nút xoá trên production',
+    'Sau deploy v0.7.11, kiểm Error Log, migrate và backfill HRM trên production rồi báo']
   for (const t of risky) expect([t, isRisky(t)]).toEqual([t, true])
   for (const t of safe) expect([t, isRisky(t)]).toEqual([t, false])
 })
