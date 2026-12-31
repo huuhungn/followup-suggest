@@ -2,6 +2,13 @@
 
 All notable changes to this project. Versions before 2.0 were private builds.
 
+## 2.16.0 (2026-12-31)
+
+- Fixed: the ⚠ mark was on rows that change nothing in production, such as "after the deploy, read the log on production",
+  "check whether it is deployed yet" or an edit of a script named `deploy-x.sh`. In the author's record of 2101 rows it
+  goes from 28 marks to 7; an order to deploy to, delete, migrate or push on production is still marked.
+- New in the T3 Code menu: point at its title to see which version the thread runs.
+
 ## 2.15.0 (2026-12-30)
 
 - Changed: the message an answer asks for ("say 'deploy' to ship it") is now a row of its own kind, `approve`. Insert all

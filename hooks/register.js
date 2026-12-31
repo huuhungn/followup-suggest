@@ -325,8 +325,7 @@ const L = () => STRINGS[currentLang()]
 const TAG_COLORS = { VERIFY: "success", NEXT: "ide", HANDOFF: "merged", INPUT: "warning", APPROVE: "warning", ASK: "suggestion", START: "suggestion" }
 const DANGEROUS = new RegExp([
   "--force", "force[- ]?push", "push\\s+(-f|--force)", "reset\\s+--hard", "rm\\s+-rf", "drop\\s+(database|table|schema)",
-  "\\btruncate\\b", "\\bformat\\s+[a-z]:", "\\bdel\\s+/[sq]", "\\bdeploy\\b.*\\bprod", "\\bprod(uction)?\\b.*\\b(deploy|delete|migrate|push)",
-  "(xóa|xoá)\\s+(toàn bộ|tất cả|hết|sạch)", "(đẩy|deploy|triển khai)\\s+(lên\\s+)?(production|prod)",
+  "\\btruncate\\b", "\\bformat\\s+[a-z]:", "\\bdel\\s+/[sq]", "(xóa|xoá)\\s+(toàn bộ|tất cả|hết|sạch)",
   // Release review (2.0): pipe-to-shell, recursive deletes in other spellings, history/branch loss, publishing, merges,
   // bulk row deletes and infrastructure teardown.
   "\\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\\b.*\\|\\s*(sh|bash|zsh|iex|invoke-expression|pwsh|powershell)\\b",
@@ -341,6 +340,20 @@ const DANGEROUS = new RegExp([
 ].join("|"), "i")
 // Case matters here: upper-case DELETE FROM is SQL.
 const DANGEROUS_CASED = /\bDELETE\s+FROM\b/
+// Acting on production. In the author's record 21 of 28 marks came from a check that waits for a deploy ("after the deploy,
+// read the log on production", "is it deployed yet") or from a file named deploy-x.sh. So those words are taken out first:
+// file names, unless the row runs the file, and actions told as a time or as done. What is left is matched loosely, since
+// a mark too many is better than one too few.
+const ON_PRODUCTION = /\bdeploy\b.*\bprod|\bprod(uction)?\b.*\b(deploy|delete|migrate|push)|(đẩy|deploy|triển khai)\s+([^,;]{0,60}\slên\s+|lên\s+)?(production|prod)/i
+const ACTION = "(?:deploy|migrate|push|đẩy|triển khai)\\p{L}*"
+const DONE_ACTION = new RegExp("(?<!\\p{L})(?:(?:sau|khi|đã|đã được|log|(?:after|once|when|until|since)(?:\\s+(?:the|you|we|I))?|was|were|been)\\s+" + ACTION +
+  "|(?:khi|sau|after|once|when)\\s[^,;]*?" + ACTION + "(?=[^,;]*\\s(?:xong|done|finish\\p{L}*|complete\\p{L}*)(?!\\p{L})))", "giu")
+const RUNS_NEXT = /(?<!\p{L})(run|execute|start|chạy)\s+$/iu
+function actsOnProduction(text) {
+  const files = new RegExp(PATH_RE.source + "|[\\w./\\\\-]+\\.(?:sh|ps1|cmd|bat|py|[cm]?js|ts|ya?ml|md)\\b", "g")
+  const left = text.normalize("NFC").replace(files, (name, at, all) => RUNS_NEXT.test(all.slice(0, at)) ? name : "")
+  return ON_PRODUCTION.test(left.replace(DONE_ACTION, ""))
+}
 
 // git branch force-deletes an unmerged branch with -D, -d -f, -df/-fd or --delete --force, also after global options
 // (git -C repo branch -D, git -C "my repo" branch -D, git --git-dir=/r branch -D). Plain -d refuses to. Every git branch command in the row is checked;
@@ -367,7 +380,7 @@ function forceDeletesBranch(text) {
 // A row that names a destructive, publishing or production action: shown with a warning mark, never dropped.
 export function isRisky(text) {
   const t = String(text ?? "")
-  return DANGEROUS.test(t) || DANGEROUS_CASED.test(t) || forceDeletesBranch(t)
+  return DANGEROUS.test(t) || DANGEROUS_CASED.test(t) || forceDeletesBranch(t) || actsOnProduction(t)
 }
 
 // ---- Adaptive tuning (v0.7) -------------------------------------------------------------------------------------
