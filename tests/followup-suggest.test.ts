@@ -2380,7 +2380,8 @@ test('acting on production is marked, a check that waits for a deploy or names a
     'Đọc lại log lúc 19:15, báo đã deploy chưa và /health production đúng SHA',
     'Sửa C:\\ops\\lark-prod\\deploy-0725-ro.sh để đọc /health đúng', 'Edit deploy-x.sh so it prints the production SHA', 'After the deploy, read the error log on production',
     'Once you deploy to production, check the health page', 'Check whether production was deployed today', 'When the v2 deploy is done, check production', 'Sửa `deploy-prod.sh` để in SHA', 'Read deploy.yml and explain the production job',
-    'Kiểm tra push notification trên production', 'Check the delete button on production', 'Sau khi deploy xong, kiểm tra nút xoá trên production']
+    'Kiểm tra push notification trên production', 'Check the delete button on production', 'Sau khi deploy xong, kiểm tra nút xoá trên production',
+    'Sau deploy v0.7.11, kiểm Error Log, migrate và backfill HRM trên production rồi báo']
   for (const t of risky) expect([t, isRisky(t)]).toEqual([t, true])
   for (const t of safe) expect([t, isRisky(t)]).toEqual([t, false])
 })
